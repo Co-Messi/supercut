@@ -23,6 +23,7 @@ const ALLOWED = [
   /^LICENSE$/,
   /^dist\/[A-Za-z0-9._/-]+\.(js|d\.ts|js\.map|d\.ts\.map)$/,
   /^assets\/backgrounds\/[a-z0-9-]+\.png$/,
+  /^assets\/fonts\/(title\.woff2|OFL\.txt)$/,
   /^assets\/music\/([a-z0-9-]+\.mp3|CREDITS\.md)$/,
   /^examples\/demo-app\/[A-Za-z0-9._/-]+\.html$/,
   /^examples\/demo\.recipe\.json$/,

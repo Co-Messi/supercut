@@ -31,12 +31,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium, type CDPSession, type Page, type Response } from "playwright";
-import type { EventLog, KnownEvent, Recipe, Scene, Action } from "../schema/index.js";
+import { chromium, type CDPSession, type Locator, type Page, type Response } from "playwright";
+import { CAPTION_READ_MS, type EventLog, type KnownEvent, type Recipe, type Scene, type Action } from "../schema/index.js";
 import { cursorPath, graphemes, makeRng, typingPlan, type CursorPoint } from "./cursor.js";
 import { NavigationLog } from "./navigation.js";
 import { isSameSite } from "../security/site.js";
-import { CAPTURE_VIEWPORT } from "./viewport.js";
+import { CAPTURE_DPR, CAPTURE_VIEWPORT } from "./viewport.js";
 import { resolvePrivateNetworkPolicy } from "../security/network-policy.js";
 import {
   GATED_REDIRECT_HEADER,
@@ -53,7 +53,7 @@ import {
 } from "../security/url-policy.js";
 
 const VIEWPORT = CAPTURE_VIEWPORT;
-const DPR = 2;
+const DPR = CAPTURE_DPR;
 const FPS = 60;
 const FRAME_MS = 1000 / FPS;
 const ACTION_TIMEOUT_MS = 10_000;
@@ -68,6 +68,10 @@ export const SETTLE_MS = 400;
  *  the render's establishing shot reads the page wide, and the first punch-in
  *  has time to arrive BEFORE the first click instead of chasing it */
 export const PRE_ROLL_MS = 1_000;
+/** a captioned scene rests longer, so its line can be read */
+function preRollMs(scene: Scene | undefined): number {
+  return PRE_ROLL_MS + (scene?.caption ? CAPTION_READ_MS : 0);
+}
 /** the pointer comes to rest on a target before pressing, and a press is
  *  held like a finger does, a zero-length press/release pair right at the
  *  end of the travel reads as robotic */
@@ -133,6 +137,8 @@ const MUTATION_WINDOW_MS = 1200;
 /** a changed-region union smaller than this fraction of the viewport is not a
  *  payoff worth framing (a toast, a counter tick) */
 const MUTATION_MIN_AREA_FRAC = 0.02;
+/** a named result region with less than this share on screen is scrolled to */
+const RESULT_SHOWN_MIN = 0.6;
 /** attribute/text churn on elements smaller than this is noise, not a result */
 const MUTATION_MIN_CHURN_AREA_PX = 1024;
 
@@ -493,6 +499,40 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
     if (last) { cursor.x = last.x; cursor.y = last.y; }
   }
 
+  /**
+   * An eased page scroll that centres the element (or shows its top, when it
+   * is taller than the screen), filmed as motion: an instant scrollIntoView
+   * reads as a jump cut in the middle of a shot.
+   */
+  async function easePageTo(loc: Locator): Promise<void> {
+    await loc
+      .evaluate(async (el) => {
+        const r = el.getBoundingClientRect();
+        const root = document.scrollingElement ?? document.documentElement;
+        const startY = window.scrollY;
+        const maxY = Math.max(0, root.scrollHeight - window.innerHeight);
+        const lead = Math.max(24, (window.innerHeight - r.height) / 2);
+        const targetY = Math.max(0, Math.min(maxY, startY + r.top - lead));
+        const dist = targetY - startY;
+        if (Math.abs(dist) < 1) return;
+        const dur = Math.min(900, Math.max(350, Math.abs(dist) * 0.5));
+        const ease = (q: number) => (q < 0.5 ? 4 * q * q * q : 1 - (-2 * q + 2) ** 3 / 2);
+        await new Promise<void>((done) => {
+          const t0 = performance.now();
+          const step = (now: number) => {
+            const q = Math.min(1, (now - t0) / dur);
+            // "instant": a page-level `scroll-behavior: smooth` must not
+            // turn every step into its own competing animation
+            window.scrollTo({ left: window.scrollX, top: startY + dist * ease(q), behavior: "instant" });
+            if (q < 1) requestAnimationFrame(step);
+            else done();
+          };
+          requestAnimationFrame(step);
+        });
+      })
+      .catch(() => {});
+  }
+
   async function targetBox(selector: string): Promise<{ x: number; y: number; w: number; h: number }> {
     const loc = page.locator(selector).first();
     await loc.waitFor({ state: "visible", timeout: ACTION_TIMEOUT_MS });
@@ -504,35 +544,7 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
     const pre = await loc.boundingBox();
     const alreadyInView =
       !!pre && pre.y >= 0 && pre.y + pre.height <= VIEWPORT.height && pre.x >= 0;
-    if (!alreadyInView) {
-      // an eased page scroll that centres the target, filmed as motion, an
-      // instant scrollIntoView reads as a jump cut in the middle of a shot
-      await loc
-        .evaluate(async (el) => {
-          const r = el.getBoundingClientRect();
-          const root = document.scrollingElement ?? document.documentElement;
-          const startY = window.scrollY;
-          const maxY = Math.max(0, root.scrollHeight - window.innerHeight);
-          const targetY = Math.max(0, Math.min(maxY, startY + r.top + r.height / 2 - window.innerHeight / 2));
-          const dist = targetY - startY;
-          if (Math.abs(dist) < 1) return;
-          const dur = Math.min(900, Math.max(350, Math.abs(dist) * 0.5));
-          const ease = (q: number) => (q < 0.5 ? 4 * q * q * q : 1 - (-2 * q + 2) ** 3 / 2);
-          await new Promise<void>((done) => {
-            const t0 = performance.now();
-            const step = (now: number) => {
-              const q = Math.min(1, (now - t0) / dur);
-              // "instant": a page-level `scroll-behavior: smooth` must not
-              // turn every step into its own competing animation
-              window.scrollTo({ left: window.scrollX, top: startY + dist * ease(q), behavior: "instant" });
-              if (q < 1) requestAnimationFrame(step);
-              else done();
-            };
-            requestAnimationFrame(step);
-          });
-        })
-        .catch(() => {});
-    }
+    if (!alreadyInView) await easePageTo(loc);
     // backstop (a target inside a nested scroll container the page scroll
     // cannot reach): a no-op when the eased scroll already revealed it
     await loc.scrollIntoViewIfNeeded({ timeout: ACTION_TIMEOUT_MS });
@@ -733,7 +745,18 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
     if (a.focus_selector) {
       await sleep(SETTLE_MS);
       settled = SETTLE_MS;
-      const fb = await page.locator(a.focus_selector).first().boundingBox().catch(() => null);
+      const region = page.locator(a.focus_selector).first();
+      let fb = await region.boundingBox().catch(() => null);
+      if (fb && fb.width > 4 && fb.height > 4) {
+        // a result below the fold is the payoff nobody sees: bring it up when
+        // less than most of what could fit is on screen
+        const shown = Math.min(VIEWPORT.height, fb.y + fb.height) - Math.max(0, fb.y);
+        if (shown < RESULT_SHOWN_MIN * Math.min(fb.height, VIEWPORT.height)) {
+          pageDirty = true;
+          await easePageTo(region);
+          fb = await region.boundingBox().catch(() => null);
+        }
+      }
       if (fb && fb.width > 4 && fb.height > 4) {
         ev.focus_bbox = [fb.x, fb.y, fb.width, fb.height];
         ev.focus_source = "llm";
@@ -1098,9 +1121,10 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
     capturing = !aborted;
     // pre-roll: the opening page at rest before anything moves
     if (capturing) {
-      const wait = PRE_ROLL_MS - observedNow();
+      const preRoll = preRollMs(recipe.scenes[0]);
+      const wait = preRoll - observedNow();
       if (wait > 0) await sleep(wait);
-      clock = stamp(Math.max(PRE_ROLL_MS, ceilToFrame(observedNow())));
+      clock = stamp(Math.max(preRoll, ceilToFrame(observedNow())));
     }
 
     for (let i = 0; i < recipe.scenes.length && !aborted; i++) {
@@ -1113,7 +1137,8 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
         continue;
       }
 
-      events.push({ t: stamp(clock), observed_t: observedNow(), type: "scene", name: scene.name, priority: scene.priority });
+      events.push({ t: stamp(clock), observed_t: observedNow(), type: "scene", name: scene.name, priority: scene.priority,
+        ...(scene.caption ? { caption: scene.caption } : {}) });
       // a block that already failed an earlier scene must not fail this one
       blockedSeen = gated?.blockedNavigations.length ?? 0;
 
@@ -1153,7 +1178,7 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
           // logged event after a fast local navigation. The new page (its
           // first captured frame is at navEnd) also gets its pre-roll.
           const navEnd = observedNow();
-          const target = Math.max(clock + ENTRY_NAV_ALLOWANCE_MS, navEnd + PRE_ROLL_MS);
+          const target = Math.max(clock + ENTRY_NAV_ALLOWANCE_MS, navEnd + preRollMs(scene));
           await sleep(target - navEnd);
           clock = stamp(ceilToFrame(target));
         }
@@ -1202,6 +1227,7 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
     navigation_logged: true,
     // held to the log schema's bounds (recipe scene names are unbounded), so
     // a take with failures always parses
+    ...(recipe.titles ? { titles: recipe.titles } : {}),
     failed_scenes: failedScenes.slice(0, MAX_FAILED_SCENES).map((n) => n.slice(0, MAX_FAILED_SCENE_NAME)),
     viewport: { width: VIEWPORT.width, height: VIEWPORT.height, dpr: DPR },
     fps: FPS,

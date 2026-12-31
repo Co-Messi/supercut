@@ -123,7 +123,9 @@ describe("frame-the-result (4b): camera prefers focus_bbox", () => {
     const plan = buildRenderPlan(focusLog, frameIndex);
     const layout = defaultLayout(viewport);
     const s = layout.content.w / viewport.width;
-    const i = 126 * SUBFRAMES * 3; // punch settled (~900ms after it opens at 1200ms)
+    // the input is out of the result's shot, so the camera leaves for the
+    // result 120ms after typing ends (1500ms) and has settled by ~2800ms
+    const i = 168 * SUBFRAMES * 3;
     const cx = plan.camera[i + 1]!;
     const cy = plan.camera[i + 2]!;
     // near the result-region center (960, 590), far from the input center (1820, 60)
@@ -132,14 +134,32 @@ describe("frame-the-result (4b): camera prefers focus_bbox", () => {
     expect(Math.abs(cx - (layout.content.x + 1820 * s))).toBeGreaterThan(200);
   });
 
-  it("fit-zooms a large region so it fills the frame instead of cropping it", () => {
-    const plan = buildRenderPlan(focusLog, frameIndex);
-    const zAt = (frame: number) => plan.camera[(frame * SUBFRAMES) * 3]!;
-    const z = zAt(95);
-    // a 1200x700 region in 1920x1080 fits at ~1.36x, gentler than the fixed
-    // 1.42 punch-in (proving the fit math), but still a real zoom (>1).
-    expect(z).toBeGreaterThan(1.05);
-    expect(z).toBeLessThan(1.42);
+  const clickWith = (focus: [number, number, number, number], bbox: [number, number, number, number]) =>
+    makeLog([
+      { t: 0, type: "scene", name: "s1", priority: 1 },
+      { t: 1500, type: "click", bbox, focus_bbox: focus, selector: "#q", point: [bbox[0] + bbox[2] / 2, bbox[1] + bbox[3] / 2] },
+    ]);
+
+  it("fits a large region to the canvas: all of it on screen, filling most of the frame", () => {
+    const layout = defaultLayout(viewport);
+    const s = layout.content.w / viewport.width;
+    const plan = buildRenderPlan(clickWith([160, 90, 1600, 900], [900, 300, 100, 40]), frameIndex);
+    const z = plan.camera[150 * SUBFRAMES * 3]!;
+    const fill = Math.max((z * 1600 * s) / layout.canvasW, (z * 900 * s) / layout.canvasH);
+    expect(fill).toBeLessThanOrEqual(1);
+    expect(fill).toBeGreaterThan(0.9);
+  });
+
+  it("pushes in on a result that fills the page: the window covers only part of the canvas at rest", () => {
+    const { plan, diagnostics } = planTake(clickWith([0, 0, 1920, 1080], [900, 300, 100, 40]), frameIndex);
+    expect(diagnostics.beats[0]).toMatchObject({ framed: true, target: "result" });
+    expect(plan.camera[150 * SUBFRAMES * 3]!).toBeGreaterThan(1.1);
+  });
+
+  it("frames the on-screen part of a result taller than the page", () => {
+    const { diagnostics } = planTake(clickWith([600, 640, 700, 4000], [900, 700, 100, 40]), frameIndex);
+    expect(diagnostics.beats[0]).toMatchObject({ framed: true, target: "result" });
+    expect(diagnostics.beats[0]!.z!).toBeGreaterThan(1.4);
   });
 
   it("holds on the payoff longer than a plain interaction (FOCUS_DWELL)", () => {
@@ -153,8 +173,10 @@ describe("frame-the-result (4b): camera prefers focus_bbox", () => {
     // ~1800ms after the event (frame 198) it's still framed, a plain dwell
     // (1200ms) would already be releasing by now.
     expect(zAt(198)).toBeGreaterThan(1.3);
-    // and it has glided back to a relaxed overview by ~2900ms after (frame 264)
-    expect(zAt(264)).toBeLessThan(1.1);
+    // and it has glided back to a relaxed overview by ~3000ms after (frame
+    // 270): the closest result shot is tighter than a control's, so the same
+    // spring needs a little longer to get back
+    expect(zAt(270)).toBeLessThan(1.1);
   });
 });
 

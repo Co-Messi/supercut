@@ -25,6 +25,7 @@ import { BudgetedLlmClient, type LlmClient } from "./llm.js";
 import { deterministicChecks, visionQc, visionVerdictsOrNone, type SceneVerdict } from "./qc.js";
 import { AllScenesCutAfterTakeError, filmWithRetakes, MAX_RETAKES, type FilmResult } from "./retakes.js";
 import { hasAdjustments, NO_ADJUSTMENTS, type TakeAdjustments } from "../render/adjust.js";
+import { addCopy } from "./copy.js";
 import { writeRecipe } from "./script.js";
 import { assertSafeNavigationUrl } from "../security/url-policy.js";
 import { publicTargetNote, resolvePrivateNetworkPolicy } from "../security/network-policy.js";
@@ -60,6 +61,10 @@ export interface GenerateOptions {
    *  vision-QC pass. Off for text-only models (e.g. deepseek-chat), the
    *  director then reads the DOM/inventory and QC uses deterministic checks. */
   vision?: boolean;
+  /** opening card, scene captions and closing card, from the analyze stage's
+   *  copy. They sit on the stage around the app window, never over the app.
+   *  Default true. */
+  titles?: boolean;
   /** @deprecated use vision:false */
   noVision?: boolean;
   /** Private-network posture. Unset (the default, shared with record() and
@@ -257,6 +262,7 @@ export function formatRecipePreview(
   const q = quoteForTerminal;
   const t = terminalSafe;
   const lines: string[] = [];
+  if (recipe.titles?.hook) lines.push(`opening card ${q(recipe.titles.hook)}`);
   for (const [i, scene] of recipe.scenes.entries()) {
     lines.push(
       `scene ${i + 1} ${q(scene.name)} @ ${t(scene.entry.url)}` +
@@ -272,7 +278,11 @@ export function formatRecipePreview(
       desc += ` (${a.duration_ms}ms${a.focus_selector ? `, focus ${t(a.focus_selector)}` : ""})`;
       lines.push(`  · ${desc}`);
     }
+    if (scene.caption) lines.push(`  · caption ${q(scene.caption)}`);
     if (scene.hold_ms > 0) lines.push(`  · hold ${scene.hold_ms}ms`);
+  }
+  if (recipe.titles?.name) {
+    lines.push(`closing card ${q(recipe.titles.name)}${recipe.titles.tagline ? ` / ${q(recipe.titles.tagline)}` : ""}`);
   }
   return lines;
 }
@@ -380,7 +390,7 @@ export async function generate(opts: GenerateOptions): Promise<GenerateResult> {
   const verdictLog: SceneVerdict[][] = [];
   /** QC holds and zooms applied to the rendered take (never re-filmed) */
   let renderAdjustments: TakeAdjustments = NO_ADJUSTMENTS;
-  /** ties director-report.json to the render-report.json of the same run */
+  /** ties director-report.json to the <video>.report.json of the same run */
   const runId = randomUUID();
   /** wall time per stage, ms (re-takes add to record and qc) */
   const timings: Record<string, number> = {};
@@ -481,6 +491,11 @@ export async function generate(opts: GenerateOptions): Promise<GenerateResult> {
     const understood = analysis;
     const written = await timed("script", () => writeRecipe(llm, understood, digests, opts.url));
     recipe = written.recipe;
+    if (opts.titles ?? true) {
+      const copy = addCopy(recipe, analysis);
+      recipe = copy.recipe;
+      if (copy.note) log(`   note: ${copy.note}`);
+    }
     log(`   recipe valid after ${written.attempts} attempt(s): ${recipe.scenes.length} scenes`);
     if (written.warning) log(`   warning: ${written.warning}`);
     // full action preview BEFORE the capture browser touches the app, every
@@ -602,10 +617,8 @@ export async function generate(opts: GenerateOptions): Promise<GenerateResult> {
     const outFile = join(opts.outDir, "final.mp4");
     const music = pickMusic(opts.music, recipe.music_track);
     if (music.warning) log(`   warning: ${music.warning}`);
-    // NO on-screen text. supercut is a pure product demo, the product is the
-    // whole story. The cinematic camera (zoom-to-action, frame-the-result) carries
-    // it; nothing is ever drawn over the app. (The director still writes copy in
-    // the report for reference, but it is deliberately NOT rendered.)
+    // on-screen text lives on the stage around the window: nothing is ever
+    // drawn over the app, so the footage stays exactly what was filmed
     // record() aborts the take when most scenes fail; a take that lost a few
     // lower-priority scenes is still filmed, QC'd and rendered here, so the
     // render's partial-take gate is lifted for this one known take only.

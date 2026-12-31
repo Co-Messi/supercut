@@ -47,6 +47,7 @@
   "files": [
     "dist",
     "assets/backgrounds",
+    "assets/fonts",
     "assets/music",
     "examples/demo-app",
     "examples/demo.recipe.json"

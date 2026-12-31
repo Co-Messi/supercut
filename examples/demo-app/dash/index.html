@@ -3,56 +3,138 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lumon — Live Dashboard</title>
+<title>Lumon: live dashboard</title>
+<!-- Sample data, no external requests. The controls here (the metric cards,
+     #range-*, #region-*) are the ones examples/demo.recipe.json films. -->
 <style>
-  :root { --ink:#16161a; --muted:#6b6b70; --accent:#2563eb; --line:#e8e6e0; --bg:#faf9f6 }
+  :root { --ink:#16161a; --muted:#6b6b70; --accent:#2563eb; --line:#e8e6e0; --bg:#faf9f6; --soft:#eef3fe }
   * { box-sizing:border-box; margin:0 }
-  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; font-size:15px;
          background:var(--bg); color:var(--ink); -webkit-font-smoothing:antialiased }
-  header { display:flex; justify-content:space-between; align-items:center; padding:22px 48px;
+  button { font:inherit; color:inherit; cursor:pointer }
+  header { display:flex; justify-content:space-between; align-items:center; padding:18px 40px;
            border-bottom:1px solid var(--line); background:#fff }
-  .brand { font-weight:700 } .brand span { color:var(--accent) }
-  header a { font-size:14px; color:var(--muted); text-decoration:none }
-  header a:hover { color:var(--ink) }
-  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:20px; padding:36px 48px }
-  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:24px;
-          box-shadow:0 1px 3px rgba(22,22,26,.04) }
-  .card .label { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.8px }
-  .card .num { font-size:40px; font-weight:700; margin-top:10px; letter-spacing:-1px;
-               font-variant-numeric:tabular-nums }
-  .card .delta { font-size:13px; color:var(--accent); font-weight:600; margin-top:6px }
-  h2 { font-size:15px; font-weight:600; margin:8px 48px 14px; color:var(--muted) }
-  ul { list-style:none; margin:0 48px 48px; padding:0 }
-  li { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px 22px;
-       margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;
-       transition:border-color .15s, transform .15s; cursor:pointer }
-  li:hover { border-color:var(--accent); transform:translateX(4px) }
-  li .tag { color:var(--accent); font-weight:600; font-size:14px }
+  .brand { font-weight:700; font-size:17px } .brand span { color:var(--accent) }
+  .ranges { display:flex; gap:4px; padding:4px; background:var(--bg); border:1px solid var(--line); border-radius:10px }
+  .ranges button { border:0; background:none; padding:7px 16px; border-radius:7px; font-weight:600; color:var(--muted); transition:all .2s }
+  .ranges button[aria-pressed=true] { background:#fff; color:var(--ink); box-shadow:0 1px 3px rgba(22,22,26,.12) }
+  main { padding:26px 40px; display:grid; gap:18px; grid-template-columns:1fr 330px }
+  .cards { grid-column:1/-1; display:grid; grid-template-columns:repeat(3,1fr); gap:18px }
+  .card, .panel { background:#fff; border:1px solid var(--line); border-radius:14px }
+  .card { text-align:left; padding:18px 22px; transition:border-color .2s, box-shadow .2s }
+  .card[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 3px var(--soft) }
+  .label { color:var(--muted); font-weight:500 }
+  .num { font-size:34px; font-weight:700; letter-spacing:-1px; margin-top:4px; font-variant-numeric:tabular-nums }
+  .panel { padding:20px 22px }
+  .panel h2 { font-size:16px; display:flex; justify-content:space-between; align-items:baseline }
+  .panel h2 span { font-size:14px; font-weight:500; color:var(--muted) }
+  svg { display:block; width:100%; height:300px; margin-top:10px; overflow:visible }
+  .axis { stroke:var(--line) } .tick { fill:var(--muted); font-size:12px }
+  #line { fill:none; stroke:var(--accent); stroke-width:3; stroke-linejoin:round; stroke-linecap:round }
+  #area { fill:url(#fade) } #dot { fill:#fff; stroke:var(--accent); stroke-width:3 }
+  .region { display:block; width:100%; border:0; background:none; text-align:left; padding:11px 12px; border-radius:10px; transition:background .2s }
+  .region + .region { margin-top:3px }
+  .region:hover { background:var(--bg) } .region[aria-pressed=true] { background:var(--soft) }
+  .region div { display:flex; justify-content:space-between; font-weight:600 }
+  .region b { font-variant-numeric:tabular-nums }
+  .bar { height:6px; border-radius:3px; background:var(--line); margin-top:8px; overflow:hidden }
+  .bar i { display:block; height:100%; background:var(--accent); border-radius:3px; transition:width .6s cubic-bezier(.2,.8,.2,1) }
 </style>
 </head>
 <body>
   <header>
-    <div class="brand">Lumon <span>Metrics</span> — Live Dashboard</div>
-    <a href="/">&larr; Back to site</a>
+    <div class="brand">Lumon <span>Metrics</span></div>
+    <div class="ranges" role="group" aria-label="Range">
+      <button id="range-7" aria-pressed="true">7 days</button>
+      <button id="range-30" aria-pressed="false">30 days</button>
+      <button id="range-90" aria-pressed="false">90 days</button>
+    </div>
   </header>
-  <div class="grid">
-    <div class="card"><div class="label">Active users</div><div class="num" id="n1">0</div><div class="delta">&#9650; 14% this week</div></div>
-    <div class="card"><div class="label">Events / sec</div><div class="num" id="n2">0</div><div class="delta">&#9650; 6% this week</div></div>
-    <div class="card"><div class="label">Ingest uptime</div><div class="num">99.99%</div><div class="delta">30-day rolling</div></div>
-  </div>
-  <h2>This week</h2>
-  <ul id="tasks">
-    <li id="task-ship"><span>Ship weekly digest emails</span><span class="tag">On track</span></li>
-    <li><span>Migrate events pipeline to v2</span><span class="tag">In review</span></li>
-    <li><span>Quarterly metrics deep-dive</span><span class="tag">Planned</span></li>
-  </ul>
+  <main id="board">
+    <div class="cards">
+      <button class="card" id="metric-revenue" aria-pressed="true"><div class="label">Revenue</div><div class="num"></div></button>
+      <button class="card" id="metric-signups" aria-pressed="false"><div class="label">Signups</div><div class="num"></div></button>
+      <button class="card" id="metric-active" aria-pressed="false"><div class="label">Active teams</div><div class="num"></div></button>
+    </div>
+    <section class="panel" id="chart">
+      <h2><strong id="chart-title"></strong><span id="chart-sub"></span></h2>
+      <svg viewBox="0 0 800 300" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2563eb" stop-opacity=".22"/><stop offset="1" stop-color="#2563eb" stop-opacity="0"/></linearGradient></defs>
+        <line class="axis" x1="0" x2="800" y1="75" y2="75"/><line class="axis" x1="0" x2="800" y1="150" y2="150"/><line class="axis" x1="0" x2="800" y1="225" y2="225"/><line class="axis" x1="0" x2="800" y1="299" y2="299"/>
+        <path id="area"/><path id="line"/><circle id="dot" r="6"/>
+      </svg>
+    </section>
+    <section class="panel" id="regions"><h2>By region</h2><div id="rows" style="margin-top:10px"></div></section>
+  </main>
   <script>
-    let a = 0, b = 0;
-    setInterval(() => {
-      a = Math.min(12842, a + 257); b = Math.min(431, b + 9);
-      document.getElementById("n1").textContent = a.toLocaleString();
-      document.getElementById("n2").textContent = String(b);
-    }, 50);
+    const N = 48;
+    const METRICS = {
+      revenue: { name: "Revenue", base: 41200, fmt: (v) => "$" + Math.round(v).toLocaleString("en-US") },
+      signups: { name: "Signups", base: 1284, fmt: (v) => Math.round(v).toLocaleString("en-US") },
+      active: { name: "Active teams", base: 862, fmt: (v) => Math.round(v).toLocaleString("en-US") },
+    };
+    const REGIONS = { all: ["All regions", 1], na: ["North America", 0.46], eu: ["Europe", 0.31], ap: ["Asia Pacific", 0.16], sa: ["South America", 0.07] };
+    const SCALE = { 7: 1, 30: 4.1, 90: 11.6 };
+    const state = { metric: "revenue", range: 7, region: "all" };
+    const $ = (id) => document.getElementById(id);
+    // a repeatable series per view, so two runs film the same picture
+    function series() {
+      let s = [...state.metric + state.range + state.region].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+      const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+      const phase = rnd() * 6, wave = 0.06 + rnd() * 0.08;
+      let drift = 0;
+      return Array.from({ length: N }, (_, i) => {
+        drift = drift * 0.8 + (rnd() - 0.5) * 0.09;
+        return 0.24 + 0.5 * (i / (N - 1)) ** 1.35 + wave * Math.sin(i / 4 + phase) + drift;
+      });
+    }
+    let shown = Array(N).fill(0), anim = 0;
+    function draw(v) {
+      const pt = v.map((y, i) => [(i / (N - 1)) * 800, 295 - Math.max(0.02, Math.min(0.98, y)) * 280]);
+      let d = `M${pt[0]}`;
+      for (let i = 1; i < N; i++) { const m = (pt[i - 1][0] + pt[i][0]) / 2; d += ` C${m},${pt[i - 1][1]} ${m},${pt[i][1]} ${pt[i]}`; }
+      $("line").setAttribute("d", d);
+      $("area").setAttribute("d", d + " L800,300 L0,300 Z");
+      $("dot").setAttribute("cx", pt[N - 1][0]); $("dot").setAttribute("cy", pt[N - 1][1]);
+    }
+    const totals = {};
+    function render() {
+      const from = shown.slice(), to = series(), share = REGIONS[state.region][1], t0 = performance.now();
+      const was = { ...totals }, now = {};
+      for (const [k, m] of Object.entries(METRICS)) now[k] = m.base * SCALE[state.range] * share;
+      cancelAnimationFrame(anim);
+      const step = (t) => {
+        const p = Math.min(1, (t - t0) / 700), e = 1 - (1 - p) ** 3;
+        shown = to.map((y, i) => from[i] + (y - from[i]) * e);
+        draw(shown);
+        for (const [k, m] of Object.entries(METRICS)) {
+          totals[k] = (was[k] ?? 0) + (now[k] - (was[k] ?? 0)) * e;
+          $("metric-" + k).querySelector(".num").textContent = m.fmt(totals[k]);
+        }
+        if (p < 1) anim = requestAnimationFrame(step);
+      };
+      anim = requestAnimationFrame(step);
+      const m = METRICS[state.metric];
+      $("chart-title").textContent = m.name;
+      $("chart-sub").textContent = `${REGIONS[state.region][0]}, last ${state.range} days`;
+      for (const k in METRICS) $("metric-" + k).setAttribute("aria-pressed", k === state.metric);
+      for (const r in SCALE) $("range-" + r).setAttribute("aria-pressed", +r === state.range);
+      for (const k in REGIONS) {
+        const row = $("region-" + k);
+        row.setAttribute("aria-pressed", k === state.region);
+        row.querySelector("b").textContent = m.fmt(m.base * SCALE[state.range] * REGIONS[k][1]);
+      }
+    }
+    for (const [k, [name, share]] of Object.entries(REGIONS)) {
+      const b = document.createElement("button");
+      b.className = "region"; b.id = "region-" + k;
+      b.innerHTML = `<div><span>${name}</span><b></b></div><div class="bar"><i style="width:${share * 100}%"></i></div>`;
+      b.onclick = () => { state.region = k; render(); };
+      $("rows").append(b);
+    }
+    for (const k in METRICS) $("metric-" + k).onclick = () => { state.metric = k; render(); };
+    for (const r in SCALE) $("range-" + r).onclick = () => { state.range = +r; render(); };
+    render();
   </script>
 </body>
 </html>

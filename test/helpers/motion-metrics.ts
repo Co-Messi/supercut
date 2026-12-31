@@ -20,6 +20,9 @@ import {
   NAV_EVENT_GAP_BEFORE_MS,
   NAV_GAP_MS,
   SUBFRAMES,
+  ARRIVE_MS,
+  planTake,
+  REVEAL_DELAY_MS,
   revealsFramedResult,
   UNATTRIBUTED_GAP_MS,
   ZOOM_LEAD_MS,
@@ -59,8 +62,17 @@ export interface MotionMetrics {
    *  off where the next beat's lead-in could begin, so only this beat's own
    *  punch can contribute. An arrived punch gains < 0.02 here; a punch that
    *  only starts at/after the event (the camera chasing the action) gains
-   *  ≥ 0.05 even in a short window. */
+   *  ≥ 0.05 even in a short window. A result with a shot of its own (the
+   *  plan's `reveal` beats) moves after the press by design, and is graded by
+   *  the next two numbers instead. */
   maxLateRise: number;
+  /** min over reveal beats: how much of the way from the press to the settled
+   *  result shot (focus and zoom) the camera has covered ARRIVE_MS after it
+   *  leaves (1 when there are none) */
+  minRevealProgress: number;
+  /** max px a pressed control's centre is outside the canvas at the press: the
+   *  viewer must see what is clicked or typed into */
+  maxPressOffscreenPx: number;
   /** max on-screen pan per output frame outside snaps: how far (canvas px)
    *  the content point under the screen centre travels between frames,
    *  scaled by zoom. Measured through cameraTransform, so a focus change
@@ -229,7 +241,8 @@ export function motionMetrics(log: EventLog, frameIndex: FrameIndexEntry[], plan
     if (target - 1 < 0.02) return null; // never punched: skipped, reported by the plan
     return (zAtFrame(f) - 1) / (target - 1);
   };
-  const arrivals = (kind: Beat) => log.events.filter((e) => e.type === kind).map((e) => arrival(e.t));
+  const reveals = new Set(planTake(log, frameIndex).diagnostics.beats.filter((b) => b.framed && b.reveal).map((b) => b.t));
+  const arrivals = (kind: Beat) => log.events.filter((e) => e.type === kind).map((e) => (reveals.has(e.t) ? null : arrival(e.t)));
   const minOf = (a: (number | null)[]) => {
     const punched = a.filter((x): x is number => x !== null);
     return punched.length ? Math.min(...punched) : 1;
@@ -240,9 +253,40 @@ export function motionMetrics(log: EventLog, frameIndex: FrameIndexEntry[], plan
 
   let maxLateRise = 0;
   for (const t of beatTimes) {
+    if (reveals.has(t)) continue;
     const end = Math.min(t + 400, nextBeatAfter(t) - ZOOM_LEAD_MS, last * frameMs);
     if (end - t < 80) continue;
     maxLateRise = Math.max(maxLateRise, zAt(end) - zAt(t));
+  }
+
+  const { canvasW: W, canvasH: H, content: C } = plan.layout;
+  const view = (f: number): [number, number, number] => {
+    const i = f * SUBFRAMES * 3;
+    return cameraTransform(plan.camera[i]!, plan.camera[i + 1]!, plan.camera[i + 2]!, W, H, C);
+  };
+  let minRevealProgress = 1;
+  for (const t of reveals) {
+    const settledAt = Math.min(t + 1700, nextBeatAfter(t) - ZOOM_LEAD_MS);
+    if (settledAt < t + REVEAL_DELAY_MS + ARRIVE_MS) continue; // the next beat takes over first
+    // the camera's own state (focus in canvas px, zoom weighted to match):
+    // its spring decides promptness, the edge clamp only what of it shows
+    const state = (x: number) => {
+      const i = frameAt(x) * SUBFRAMES * 3;
+      return [plan.camera[i + 1]!, plan.camera[i + 2]!, plan.camera[i]! * 1000] as const;
+    };
+    const [from, at, to] = [state(t), state(t + REVEAL_DELAY_MS + ARRIVE_MS), state(settledAt)];
+    const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((v, i) => v - b[i]!));
+    const whole = dist(from, to);
+    if (whole > 20) minRevealProgress = Math.min(minRevealProgress, 1 - dist(at, to) / whole);
+  }
+  let maxPressOffscreenPx = 0;
+  for (const e of log.events) {
+    if (e.type !== "click" && e.type !== "type") continue;
+    const [z, ox, oy] = view(frameAt(e.t));
+    const s = C.w / log.viewport.width;
+    const x = z * (C.x + (e.bbox[0] + e.bbox[2] / 2) * s) + ox;
+    const y = z * (C.y + (e.bbox[1] + e.bbox[3] / 2) * s) + oy;
+    maxPressOffscreenPx = Math.max(maxPressOffscreenPx, -x, x - W, -y, y - H);
   }
 
   let tailMaxDzPerFrame = 0;
@@ -274,6 +318,8 @@ export function motionMetrics(log: EventLog, frameIndex: FrameIndexEntry[], plan
     minTypeArrival: minOf(typeArrival),
     minHoverArrival: minOf(hoverArrival),
     maxLateRise,
+    minRevealProgress,
+    maxPressOffscreenPx,
     maxPanPxPerFrame: maxPanPxPerFrame(plan),
     tailMaxDzPerFrame,
     finalZ: zAtFrame(last),

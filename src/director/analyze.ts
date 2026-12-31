@@ -16,10 +16,10 @@ export const MUSIC_TRACKS = ["pulse", "daybreak", "midnight", "momentum"] as con
 
 export const appAnalysis = z.object({
   product_summary: z.string().min(10).max(600),
-  // Copy fields below (product_name, headline, tagline, caption) are kept in
-  // director-report.json for reference only: nothing renders or consumes
-  // them, so they are optional and unbounded, a short or missing one must
-  // never burn an analyze retry.
+  // Copy fields below (product_name, headline, tagline, caption) become the
+  // on-screen text (see copy.ts, which shortens or drops them to fit). They
+  // are optional and unbounded here: a long or missing line must never burn
+  // an analyze retry.
   /** the brand/product name (e.g. "Acme") */
   product_name: z.string().optional(),
   /** bundled track matching the app's look/energy, enum here so a made-up
@@ -151,14 +151,15 @@ function digestText(raw: PageDigest): string {
 const SYSTEM = `You are the director AND copywriter of a 60-second product launch video, a polished launch film, not a website tour. You study a web product and turn it into a PERSUASIVE STORY with a crystal-clear message: a viewer must understand within seconds what problem it solves and why it's good. Ambiguity is failure.
 
 Write the story as a problem → solution → payoff arc:
-- headline: the HOOK. Open on the customer's PAIN or the promise, in their words, not a feature. ("You run 12 sites. Three bleed cash, which?") This single line must make the whole video unambiguous.
+- headline: the HOOK. Open on the customer's PAIN or the promise, in their words, not a feature. ("You run 12 sites. Three bleed cash, which?") This single line must make the whole video unambiguous. It is the opening card, set large: at most 60 characters.
 - money_moments (2-4), ordered as the storyboard:
   1. hook beat: the first move that starts solving the problem
   2. proof beat: the core workflow / differentiator
   3. payoff beat: the most visual result, the moment the value lands
 - Prefer beats where the UI VISIBLY RESPONDS, a panel switches, results appear, a form confirms. A beat that only points at static content films as dead air.
 - For EACH beat write a "caption": ONE short benefit line (≤52 chars) in outcome voice, what the viewer GAINS, never a feature label. "Record a location" is a label (BAD). "Drop in every site in seconds" is a caption (GOOD). "See ranked revenue" is a label (BAD). "Your weakest sites, surfaced instantly" is a caption (GOOD).
-- product_name: the brand name for the title/close cards. tagline: the closing line under it.
+- product_name: the brand name on the closing card, exactly as the product writes it. tagline: the closing line under it, at most 60 characters.
+- On-screen copy (headline, captions, tagline) uses plain, concrete words. State only what the pages show: never invent a number, a customer or a claim. No em dashes, no emoji, no hype words.
 - music_track: the bundled soundtrack matching the app's LOOK and energy. "pulse" = sleek, minimal tools and dev products; "daybreak" = bright, friendly consumer/marketing SaaS; "midnight" = dark-themed, premium data/infra products; "momentum" = fast, energetic, action-heavy products. Ground the choice in each page's "theme:" line (dark/light + accent), the copy, and the screenshots when provided, a dark dashboard with a bright cheerful track (or the reverse) feels wrong.
 
 Prefer beats with visible payoff (something appears, changes, completes). The "title" field stays a short internal label; the "caption" is the on-screen copy and must be benefit-framed.

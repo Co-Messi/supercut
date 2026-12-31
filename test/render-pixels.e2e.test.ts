@@ -109,7 +109,7 @@ async function render(takeDir: string, accumulator: "auto" | "8bit"): Promise<{ 
   try {
     await renderTake({ takeDir, outFile: mp4, background: "midnight", accumulator });
     const stderr = spy.mock.calls.map((c) => c.join(" ")).join("\n");
-    const report = JSON.parse(readFileSync(join(takeDir, `out-${accumulator}`, "render-report.json"), "utf8")) as RenderReport;
+    const report = JSON.parse(readFileSync(join(takeDir, `out-${accumulator}`, "final.report.json"), "utf8")) as RenderReport;
     return { mp4, report, stderr };
   } finally {
     spy.mockRestore();

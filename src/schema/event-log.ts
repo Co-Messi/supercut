@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { caption, titles } from "./titles.js";
 
 /**
  * Event-Log Schema v0, the public contract.
@@ -65,6 +66,8 @@ export const sceneEvent = z.object({
   type: z.literal("scene"),
   name: z.string(),
   priority: z.number().int().min(1),
+  /** shown under the app window while the scene opens */
+  caption: caption.optional(),
 }).strict();
 
 /** The page changed documents because of an ACTION (a clicked link, a form
@@ -116,6 +119,8 @@ export const eventLog = z.object({
   /** Scenes the recorder failed to perform. A take with failed scenes is
    *  partial footage; the render stage refuses it unless explicitly allowed. */
   failed_scenes: z.array(z.string().max(200)).max(100).optional(),
+  /** opening and closing cards (see titles.ts); absent means footage only */
+  titles: titles.optional(),
   viewport: z.object({
     width: z.number().int().positive(),
     height: z.number().int().positive(),

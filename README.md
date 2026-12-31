@@ -15,14 +15,41 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Co-Messi/supercut/main/assets/demo-pulse.webp" alt="supercut filming a live service-health dashboard: it searches for a service, then flips through services as their live metrics update" width="900" />
+  <a href="https://github.com/Co-Messi/supercut/blob/main/assets/demo.mp4"><img src="https://raw.githubusercontent.com/Co-Messi/supercut/main/assets/demo.webp" alt="A supercut launch video: an opening line, four tools filmed in the real app with the camera moving from each click to its result, and a closing card" width="900" /></a>
   <br />
-  <sub><em>A preview of one supercut run against a live service-health dashboard: the cursor, camera and cuts are all automatic. This clip is a 1200px, silent animated WebP. The real render is an MP4 with music.</em></sub>
+  <sub><em>Rendered by supercut, with no editing after. <a href="https://github.com/Co-Messi/supercut/blob/main/assets/demo.mp4">Watch the full video with sound</a>. Filmed on a local copy of <a href="https://github.com/CorentinTh/it-tools">IT Tools</a>, an open source app supercut is not affiliated with.</em></sub>
 </p>
 
 ---
 
 ## Quick start
+
+### With your coding agent (no API key)
+
+```bash
+npx skills add Co-Messi/supercut
+```
+
+Then ask: "make a launch video of my app running on localhost:3000". Your agent is the director: it reads your app, writes the script, shows you every click and line of text before anything runs, films it, and checks the result. The skill lives in [`.claude/skills/supercut/SKILL.md`](.claude/skills/supercut/SKILL.md).
+
+In Claude Code you can also install it as a plugin:
+
+```text
+/plugin marketplace add Co-Messi/supercut
+/plugin install supercut@supercut
+```
+
+Using a different agent? Paste this as the task:
+
+```text
+Make a launch video of my app using supercut (https://github.com/Co-Messi/supercut).
+Follow .claude/skills/supercut/SKILL.md from that repo: read my app, write recipe.json,
+show me the action list and wait for my yes, then run supercut record and supercut render,
+and look at a contact sheet of the result before reporting. My app runs at <MY_APP_URL>
+and its source is in <MY_APP_SOURCE_DIR>. Film staging or local data only.
+```
+
+### From the command line
 
 ```bash
 npx @co-messi/supercut generate --url http://localhost:3000
@@ -56,27 +83,6 @@ node dist/cli/index.js record --recipe examples/demo.recipe.json --out supercut-
 node dist/cli/index.js render --take supercut-out/take --out supercut-out/final.mp4
 ```
 
-## Use it from your coding agent (no API key)
-
-Already working in Claude Code? Let your agent be the director. It reads your app, writes the filming recipe itself, runs `supercut record` and `supercut render`, then looks at a contact sheet of the result before it reports back. No LLM key is needed because your agent is the LLM.
-
-```text
-/plugin marketplace add Co-Messi/supercut
-/plugin install supercut@supercut
-```
-
-Then ask: "make a launch video of my app running on localhost:3000". The skill lives in [`.claude/skills/supercut/SKILL.md`](.claude/skills/supercut/SKILL.md) and works in any agent that can read a skill file or a pasted task: it documents the recipe schema with a minimal valid example, the staging-only safety rules, and the exact commands.
-
-Using a different agent? Paste this as the task:
-
-```text
-Make a launch video of my app using supercut (https://github.com/Co-Messi/supercut).
-Follow .claude/skills/supercut/SKILL.md from that repo: read my app, write recipe.json,
-show me the action list and wait for my yes, then run supercut record and supercut render,
-and look at a contact sheet of the result before reporting. My app runs at <MY_APP_URL>
-and its source is in <MY_APP_SOURCE_DIR>. Film staging or local data only.
-```
-
 ## How it works
 
 ```text
@@ -91,7 +97,8 @@ Each stage hands off a plain JSON artifact, so you can stop at any point, hand-e
 
 - **Real footage only.** It drives your actual app in a real browser. Nothing is faked or re-created.
 - **It understands the product.** It reads your routes and source and crawls the DOM, so it films the moments that sell the product (type a query, frame the result) instead of parking on the landing page.
-- **It frames the payoff.** The camera holds on the result an action produces, not the button you clicked.
+- **It frames the payoff.** The camera shows the click, then moves to what it changed.
+- **It says what you are looking at.** An opening line, a caption as each scene opens, and a closing card with your name. Text sits around the app window, never on top of it, and `--no-titles` turns it off.
 - **An open contract.** The recorder writes a documented event log, and any recorder can feed the renderer.
 
 ## How it compares
@@ -157,6 +164,19 @@ For `SUPERCUT_PROVIDER=custom`, set `SUPERCUT_API_KEY`, `SUPERCUT_LLM_BASE_URL` 
 
 Every `generate` run has an LLM token ceiling: 300000 tokens by default, tunable with `--max-tokens <n>` or `SUPERCUT_MAX_TOKENS` (`0` or `off` disables). It is checked before every attempt, retries and escalations included: an attempt is sent only when its estimated prompt plus its `max_tokens` fits what is left, and the run stops with a per-stage breakdown when the next one would not. Each attempt is metered at the provider's reported usage, or at that worst case when the provider reports none; a timeout, a connection that broke after sending, and a 5xx are always charged the worst case. The prompt side is an estimate (images start at 2000 tokens each and rise to what the provider actually bills once a call reports it), so one call can run past its estimate; the run then stops at the next call. The ceiling counts tokens, not money.
 
+## On-screen text
+
+`generate` writes the text from what it learned about your app and prints it with the action list before filming. In a hand-written recipe it is two optional fields, `titles` and a `caption` per scene:
+
+```json
+{
+  "titles": { "hook": "Forty charts. Which one matters?", "name": "Lumon Metrics", "tagline": "Numbers your team actually reads" },
+  "scenes": [{ "name": "find-the-region", "caption": "See which region moved the number" }]
+}
+```
+
+`hook` opens the video, each `caption` shows under the window until the camera moves in, and `name` with `tagline` closes it. Leave them out for footage only. The typeface is Hanken Grotesk, bundled under the SIL Open Font License.
+
 ## Backgrounds
 
 Every render stages the app window on a background. The default is the bundled `cobalt` wallpaper. Pick another with `--bg` (on `render` and `generate`):
@@ -219,7 +239,11 @@ take directory ──▶ render ──▶ final.mp4
 
 Schemas reject unsupported URL schemes, malformed events, non-monotonic timelines, oversized logs, and impossible camera boxes.
 
-Besides its events, `events.json` carries three optional declarations about the take. The built-in recorder always writes all three; a third-party recorder should write each one it can honour:
+Besides its events, `events.json` carries optional on-screen text and three optional declarations about the take.
+
+Text: `titles` holds the opening card (`hook`) and closing card (`name`, `tagline`), and a `scene` event may hold a `caption`. The recorder copies them from the recipe; a take without them renders footage only.
+
+Declarations: the built-in recorder always writes all three; a third-party recorder should write each one it can honour:
 
 | field | meaning | when it is absent |
 | --- | --- | --- |

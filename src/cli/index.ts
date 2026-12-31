@@ -55,7 +55,7 @@ const GENERATE_USAGE =
   "usage: supercut generate --url <running app URL> [--repo <path>] [--app <name>] [--out <dir>] " +
   "[--bg <stage>] [--music <bundled track|audio file|off>] [--seed <n>] [--model <id>] " +
   "[--env-file <file>] [--max-tokens <n|off>] [--dry-run] [--skip-preflight] [--storage-state <file>] " +
-  "[--block-private-network | --allow-private-network] [--allow-destructive] [--no-vision] [--yes]";
+  "[--block-private-network | --allow-private-network] [--allow-destructive] [--no-vision] [--no-titles] [--yes]";
 
 /** parseArgs with plain-language failures. Positionals are accepted by the
  *  parse and rejected here with the usage line, since node's own error for a
@@ -247,6 +247,8 @@ async function main(): Promise<number> {
           seed: { type: "string" },
           model: { type: "string" },
           "no-vision": { type: "boolean" },
+          // footage only: no opening card, captions or closing card
+          "no-titles": { type: "boolean" },
           "env-file": { type: "string" },
           // LLM token ceiling for the whole run (SUPERCUT_MAX_TOKENS env);
           // 0 or "off" disables, default 300000
@@ -357,6 +359,7 @@ async function main(): Promise<number> {
         outDir: values.out ?? "supercut-out/generate",
         // --no-vision forces off; otherwise follow the provider's capability
         vision: values["no-vision"] ? false : provider.vision,
+        titles: !values["no-titles"],
         ...(values.repo ? { repoPath: values.repo } : {}),
         ...(values.app ? { appName: values.app } : {}),
         ...(values.bg ? { background: values.bg } : {}),

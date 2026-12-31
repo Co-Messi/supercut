@@ -50,7 +50,7 @@ describe("plan summary", () => {
     });
     expect(report.boundaries).toEqual([{ source: "navigation", at: 4000, cut: true, wideBy: 4000, newPageAt: 4000 }]);
     expect(report.beats).toEqual([
-      { t: 2000, type: "click", selector: "#c2000", target: "interaction", framed: true, zoom: 1.42, shot: [1250, 3200] },
+      { t: 2000, type: "click", selector: "#c2000", target: "interaction", framed: true, zoom: 1.42, shot: [1100, 3200] },
     ]);
     expect(report.source).toEqual({ frames: 400, avgFps: 58.8, navigationLogged: true, failedScenes: [] });
     expect(report.video.overLimit).toBe(false);
@@ -92,13 +92,13 @@ describe("render log lines", () => {
   });
 });
 
-describe("renderTake writes render-report.json", () => {
+describe("renderTake writes final.report.json", () => {
   it("writes the plan report next to the output, and marks a failed render", async () => {
     const takeDir = takes.make(makeLog([{ t: 0, type: "scene", name: "a", priority: 1 }, click(2000)]), frames(240, 1000 / 60));
     const outFile = join(takeDir, "out", "final.mp4");
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(renderTake({ takeDir, outFile, launchBrowser: noBrowser })).rejects.toThrow(/could not launch Chromium/);
-    const reportFile = join(takeDir, "out", "render-report.json");
+    const reportFile = join(takeDir, "out", "final.report.json");
     expect(existsSync(reportFile)).toBe(true);
     const report = JSON.parse(readFileSync(reportFile, "utf8")) as RenderReport;
     expect(report.status).toBe("failed");
@@ -120,7 +120,7 @@ describe("renderTake writes render-report.json", () => {
     ).rejects.toThrow(/could not launch Chromium/);
     const printed = errSpy.mock.calls.map((c) => c.join(" ")).join("\n");
     expect(printed).toMatch(/\[render\] WARNING: the video runs 63\.0s, over the 60s limit/);
-    const report = JSON.parse(readFileSync(join(takeDir, "out", "render-report.json"), "utf8")) as RenderReport;
+    const report = JSON.parse(readFileSync(join(takeDir, "out", "final.report.json"), "utf8")) as RenderReport;
     expect(report.video.overLimit).toBe(true);
   });
 });

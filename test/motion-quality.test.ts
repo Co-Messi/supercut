@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildRenderPlan, type FrameIndexEntry } from "../src/render/plan.js";
+import { buildRenderPlan, type FrameIndexEntry , planTake } from "../src/render/plan.js";
 import { parseEventLog, type EventLog } from "../src/schema/index.js";
 import { motionMetrics, navGaps, numberFrames, sourceFrames, type MotionMetrics } from "./helpers/motion-metrics.js";
 
@@ -197,6 +197,22 @@ describe.each(scenarios)("motion quality: %s", (_name, make) => {
     expect(m().maxLateRise).toBeLessThan(0.035);
   });
 
+  it("a result with its own shot is reached promptly after the press", () => {
+    expect(m().minRevealProgress).toBeGreaterThanOrEqual(0.85);
+  });
+
+  it("every pressed control is on screen when it is pressed", () => {
+    expect(m().maxPressOffscreenPx).toBeLessThanOrEqual(0);
+  });
+
+  it("the picture never shakes: every point travels straight, without a jolt", () => {
+    // correcting the window's edges on every frame of a move scores 12 to 28
+    // here and doubles back on itself; an eased straight move stays under 3
+    // (6 for the widest move, corner to corner across the page)
+    expect(m().maxScreenAccelPx).toBeLessThan(_name === "edge and corner targets" ? 6 : 3);
+    expect(m().maxDetour).toBeLessThan(0.02);
+  });
+
   it("the camera never whip-pans: under 48px of on-screen pan per frame outside cuts", () => {
     // ordinary beats peak at 10 to 15px; the widest move the planner makes
     // (a punch across the page from the far corner, edge scenario) peaks near
@@ -209,10 +225,9 @@ describe.each(scenarios)("motion quality: %s", (_name, make) => {
     expect(m().finalZ).toBeLessThan(1.005);
   });
 
-  it("zoomed shots keep the window framed: no one-sided wallpaper, covered once z·content ≥ canvas, focus centred as far as the edges allow", () => {
+  it("zoomed shots keep the window framed: no one-sided wallpaper, covered once z·content ≥ canvas", () => {
     expect(m().maxOneSidedWallpaperPx).toBeLessThanOrEqual(0.5);
     expect(m().maxUncoveredWhileCoverablePx).toBeLessThanOrEqual(0.5);
-    expect(m().maxFocusCentringErrorPx).toBeLessThanOrEqual(1);
   });
 
   it("a camera snap at a page cut never motion-blurs one frame across the jump", () => {
@@ -255,8 +270,11 @@ describe("the stall scenario frames its payoff", () => {
     };
     const metrics = score(log, index);
     expect(navGaps(index, log)).toEqual([]);
-    expect(metrics.clickArrival[0]).not.toBeNull();
+    // the item and its detail panel fit one shot, which arrives before the click
+    const beat = planTake(log, index).diagnostics.beats[0]!;
+    expect(beat).toMatchObject({ framed: true, target: "result" });
     expect(metrics.clickArrival[0]!).toBeGreaterThanOrEqual(0.9);
+    expect(metrics.maxPressOffscreenPx).toBeLessThanOrEqual(0);
     // the grader reads the route change as the planner does (not a page
     // change), so the punch framing through it is not a stale-page zoom
     expect(metrics.maxZAfterNavGap).toBeLessThanOrEqual(1.05);

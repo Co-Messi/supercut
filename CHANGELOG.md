@@ -4,20 +4,27 @@ All notable changes to this project are recorded here. The format follows Keep a
 
 ## Unreleased
 
-Fixes for the 2026-10-09 adversarial review.
+A new look for the videos, and fixes for the 2026-10-09 adversarial review.
 
 ### Added
 
+- On-screen text: an opening card, a caption as each scene opens, and a closing card. Recipes take `titles` and a per-scene `caption`, the recorder copies them into `events.json`, and `generate` writes them from its analysis (`--no-titles` turns them off). Text sits on the background around the app window, never over the app.
 - `--storage-state <file>` on `generate` and `record`: a saved Playwright session signs the crawl and every take in. Only the file's path reaches the browser; its contents never reach a prompt, the take, the reports or the logs. README has a "Filming a signed-in app" section.
 - `--allow-private-network` is a real option again: it lets a public target reach private addresses (see Behaviour changes).
-- `director-report.json` records a run id, the wall time of each stage, the number of takes and the QC adjustments applied at render time; `render-report.json` carries the same run id.
+- `director-report.json` records a run id, the wall time of each stage, the number of takes and the QC adjustments applied at render time; the render report carries the same run id.
 - Dependabot updates for npm dependencies and GitHub Actions.
 
 ### Changed
 
+- Apps are filmed at 1280x720 CSS pixels instead of 1920x1080, at the same 3840x2160 frame size, so interfaces are 1.5 times larger in the video. Takes recorded before this still render.
+- A press and its result are framed together when they fit; when they do not, the camera shows the press, then moves to the result. Results that fill the page get a push in instead of no shot at all, and a result below the fold is scrolled into view.
+- The camera no longer shakes. It eases in a straight line from one finished shot to the next; before, the window's edges were corrected on every frame of a move, which bent the path back and forth. It starts as softly as it stops, and beats that fit one shot share it, so a scene has one zoom instead of several small ones.
+- Videos open on the background instead of black. The window swings up in perspective, changes over between scenes, and has a deeper shadow and a lit edge. The background is out of focus and drifts slowly, the opening line lights up word by word, and text comes into focus as it fades in. The cursor is larger, and the vignette no longer greys the app.
+- The render report is named after the video (`final.report.json` beside `final.mp4`), so two renders into one folder keep both. It was always `render-report.json`.
+- The bundled demo films a dashboard whose controls change the picture.
 - One destructive-control policy (`src/security/destructive.ts`) for `generate` and the agent skill, widened to money and irreversible verbs (Buy, Sell, Subscribe, Upgrade, Payment, Transfer, Send money, Order now, Checkout, Refund, Charge, Merge, Deploy, Publish, Approve, Restart, Discard, Clear all, Empty trash, Purge, Drop, Log out, Sign out, Leave team, Ban, Uninstall, Disconnect, Cancel order and more). View-only controls such as "Clear filters" and "Reset view" stay filmable.
 - QC re-takes happen only to drop a scene, at most once, so each action runs at most twice per run, and the confirmation question says so. Hold and zoom patches are applied to the recorded take at render time, without filming again.
-- The crawl runs at the recorder's 1920x1080 viewport, reads source routes from Next.js apps only, and takes source routes and discovered links in turn.
+- The crawl runs at the recorder's viewport, reads source routes from Next.js apps only, and takes source routes and discovered links in turn.
 - The token ceiling is checked before every attempt and charges the worst case for any failure after the request may have been sent (a reset connection, a 5xx). Prompt estimates count CJK and other non-ASCII characters as a token each, and the per-image estimate rises to what the provider actually bills.
 - The CLI's default output directory is `supercut-out/`.
 - `playwright` is pinned to 1.62.0, the version CI tests: 1.60 does not support Ubuntu 26.04, and from 1.63 (Chromium 153) the Linux H.264 encoder writes full-range `yuvj420p`, which some video hosts reject. `zod` moves to version 4 (security advisory GHSA-mrhx-c7xc-m3w5).
@@ -25,6 +32,7 @@ Fixes for the 2026-10-09 adversarial review.
 
 ### Fixed
 
+- `doctor` prints one install command when Chromium is missing, without Playwright's own banner that suggests a different one.
 - A click hit-tests the press point right before pressing, re-aims once if the target moved, and fails the scene instead of pressing whatever covered it. The logged click is where the press landed. A styled switch (its checkbox under its label) and a link that wraps onto two lines are pressed where they respond.
 - `type` sends keys only to a focused text field that is the target, clears only its own input or textarea, and appends in a rich text editor instead of selecting the whole document.
 - A field whose form submits through a destructive control can be typed into but never submitted.

@@ -58,6 +58,11 @@ recipe: {
   version: 0,                      // literal 0
   app_url: "http://localhost:3000",// http or https only
   music_track: "pulse"|"daybreak"|"midnight"|"momentum"|"off",
+  titles: {                        // optional cards, see "Write the on-screen text"
+    hook: string,                  // opening card, at most 90 characters
+    name: string,                  // closing card: the product name, at most 40
+    tagline: string                // under the name, at most 90 (needs name)
+  },
   scenes: Scene[]                  // at least 1
 }
 Scene: {
@@ -66,6 +71,7 @@ Scene: {
   entry: { url: string, prelude: [] },  // page this scene starts on
   depends_on: string[],            // names of EARLIER scenes, usually []
   actions: Action[],               // at least 1
+  caption: string,                 // optional, at most 60: one line while the scene opens
   hold_ms: int >= 0                // extra hold on the final frame
 }
 Action: {
@@ -83,7 +89,7 @@ Action: {
 Rules that make a recipe fail validation:
 
 - Unknown fields are rejected (the schema is strict).
-- The estimated video length must stay at or under 60 seconds: the sum of every `duration_ms` and `hold_ms`, plus 1000 ms, plus 2400 ms per scene after the first, plus an ending of 1000 to 4100 ms (the full 4100 ms when the last scene ends on a click or type, or on a hover with `focus_selector`, with no hold after it). `record` checks this before it opens a browser and prints the estimate when it is over. A `type` action counts as at least 820 ms plus 60 ms per character after the first (plus 350 ms with `submit`), even when its `duration_ms` is shorter, because that is how long typing it takes; typed text is at most 500 characters. A good launch video is 20 to 40 seconds, so aim for 3 to 6 actions in total.
+- The estimated video length must stay at or under 60 seconds: the sum of every `duration_ms` and `hold_ms`, plus 1000 ms, plus 2400 ms per scene after the first, plus an ending of 1000 to 4100 ms (the full 4100 ms when the last scene ends on a click or type, or on a hover with `focus_selector`, with no hold after it), plus 900 ms per scene with a `caption`, 2400 ms for a `hook` and 2800 ms for a `name`. `record` checks this before it opens a browser and prints the estimate when it is over. A `type` action counts as at least 820 ms plus 60 ms per character after the first (plus 350 ms with `submit`), even when its `duration_ms` is shorter, because that is how long typing it takes; typed text is at most 500 characters. A good launch video is 25 to 45 seconds with the cards, so aim for 3 to 4 scenes and 6 to 10 actions in total.
 - Each scene must be independently reachable from its `entry.url`. Do not rely on typed text, filters or other page state left behind by an earlier scene: a scene reloads its `entry.url` unless the previous scene only hovered or waited on that same page, in which case it continues from there.
 - An action's selector must be visible when the action runs. A control that appears only after another action (a form behind a "Get started" button) needs that action first, in the same scene.
 
@@ -94,12 +100,14 @@ Minimal valid example (this exact JSON is validated by the repo's tests):
   "version": 0,
   "app_url": "http://localhost:3000",
   "music_track": "daybreak",
+  "titles": { "hook": "Where did that report go?", "name": "Acme", "tagline": "Every report, one search away" },
   "scenes": [
     {
       "name": "search-and-results",
       "priority": 1,
       "entry": { "url": "http://localhost:3000/", "prelude": [] },
       "depends_on": [],
+      "caption": "Find any report in seconds",
       "actions": [
         { "kind": "type", "selector": "#search", "text": "quarterly report", "submit": true, "focus_selector": "#results", "duration_ms": 2200 },
         { "kind": "hover", "selector": "#results li:first-child", "duration_ms": 1400 }
@@ -110,7 +118,19 @@ Minimal valid example (this exact JSON is validated by the repo's tests):
 }
 ```
 
+Write the on-screen text:
+
+- `hook` is the problem or the promise in the customer's words, and it is the first frame people see. Not a feature, not a greeting.
+- Each `caption` says what the viewer gains in that scene ("Find any report in seconds"), never what the control is called ("Search bar"). It shows under the app window until the camera moves in.
+- `name` is the product name exactly as the app writes it; `tagline` is one short line or the URL.
+- State only what the app shows. Never invent a number, a customer or a claim. Plain words, no emoji.
+- Everything is optional: leave the fields out for footage only. Text never covers the app.
+
 Tips for a good take:
+
+- The app is filmed at 1280x720 CSS pixels, a laptop-sized window, so check your selectors and layout at that width.
+- Make every action change something visible, and give a scene a second change (another item, another value). A scene that only points at something says nothing.
+- When a result appears away from its control, name it in `focus_selector`: the camera frames both when they fit, and otherwise shows the press, then the result. A result below the fold is scrolled into view.
 
 - Use `focus_selector` on the action that produces the payoff, so the camera holds on the result and not on the button.
 - Give typing 1500 to 2500 ms and clicks 1000 to 1600 ms. Longer is slower and calmer.
@@ -119,7 +139,7 @@ Tips for a good take:
 
 ### 5. Confirm with the user, then record
 
-Show the actions list and get a yes (safety rule 4). Then:
+Show the actions list and the on-screen text, and get a yes (safety rule 4). Then:
 
 ```bash
 npx @co-messi/supercut record --recipe supercut-out/recipe.json --out supercut-out/take
@@ -145,6 +165,6 @@ Make a contact sheet and view it with your image-reading tool:
 ffmpeg -y -i supercut-out/final.mp4 -vf "fps=1/3,scale=480:-1,tile=4x3" -frames:v 1 supercut-out/contact.png
 ```
 
-Check that the cursor lands on the intended controls, the camera frames the result, no frame shows an error page or a blank screen, and nothing sensitive is on screen. If something is wrong, adjust the recipe and repeat from step 5.
+Check that the text reads well and is true, the cursor lands on the intended controls, the camera frames the result, no frame shows an error page or a blank screen, and nothing sensitive is on screen. If something is wrong, adjust the recipe and repeat from step 5.
 
 Report the path of `supercut-out/final.mp4`, the scenes you filmed, and anything you noticed that the user might want changed. Do not claim the video looks good unless you actually looked at the contact sheet.

@@ -146,8 +146,9 @@ describe("inventory crawler on the fixture app", () => {
     // probing every match cost one CDP round trip per row for each of the six
     // inventoried rows: about 12,000 extra round trips, over 15x the 20-row
     // crawl (40.7s against about 1s locally). Bounded relative to the 20-row
-    // crawl on the same machine, so a slow runner does not fail it.
-    expect(big.ms).toBeLessThan(small.ms * 4 + 2_000);
+    // crawl on the same machine, at half the regression's cost: a busy CI
+    // runner measured 4.1x plus 2s with the fix in place.
+    expect(big.ms).toBeLessThan(small.ms * 7 + 2_000);
   }, 180_000);
 
   it("never requests a link whose label or path is destructive (a GET to /logout signs the user out)", async () => {
@@ -164,8 +165,8 @@ describe("inventory crawler on the fixture app", () => {
   it("crawls at the viewport the recorder films, so responsive controls are judged as filmed", async () => {
     const digests = await crawlApp(`${app.url}/wide`, { maxPages: 1, screenshots: false, allowPrivateNetwork: true });
     const inv = new Map(digests[0]!.inventory.map((i) => [i.selector, i]));
-    expect(inv.get("#wide-only")?.hidden).toBeUndefined(); // visible at 1920
-    expect(inv.get("#narrow-only")?.hidden).toBe(true); // hidden at 1920
+    expect(inv.get("#wide-only")?.hidden).toBeUndefined(); // visible at 1280
+    expect(inv.get("#narrow-only")?.hidden).toBe(true); // hidden at 1280
   }, 60_000);
 
   it("flags fields whose form submits through a destructive control, and only those", async () => {
@@ -282,7 +283,7 @@ describe("generate E2E (stubbed brain, real pipeline)", () => {
     // one id ties the director report to its render report, and each stage's
     // wall time is on record
     expect(report.runId).toMatch(/^[0-9a-f-]{36}$/);
-    const renderReport = JSON.parse(readFileSync(join(outDir, "render-report.json"), "utf8"));
+    const renderReport = JSON.parse(readFileSync(join(outDir, "final.report.json"), "utf8"));
     expect(renderReport.runId).toBe(report.runId);
     for (const stage of ["crawl", "analyze", "script", "record", "qc", "render"]) {
       expect(report.timings[stage], stage).toBeGreaterThan(0);
@@ -335,7 +336,7 @@ describe("generate E2E (stubbed brain, real pipeline)", () => {
     expect(report.takes).toBe(1);
     // the hold is in the video, not in the take: rendering the take as
     // recorded comes out about 1.2s shorter
-    const render = JSON.parse(readFileSync(join(outDir, "render-report.json"), "utf8"));
+    const render = JSON.parse(readFileSync(join(outDir, "final.report.json"), "utf8"));
     const { renderTake } = await import("../src/render/index.js");
     const plain = await renderTake({ takeDir: join(outDir, "take-0"), outFile: join(outDir, "plain", "final.mp4") });
     expect(render.video.durationS * 1000).toBeGreaterThanOrEqual(plain.durationMs + 1000);

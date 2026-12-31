@@ -23,3 +23,6 @@ examples/demo-app/.next/
 demos/
 examples/pulse-app/
 supercut-out/
+
+# the README video
+!assets/demo.mp4

@@ -479,8 +479,11 @@ describe("record E2E on fixture app", () => {
     const f = Math.min(plan.frames - 1, Math.round((click!.t + 1200) / (1000 / 60)));
     const i = f * SUBFRAMES * 3;
     expect(plan.camera[i]!).toBeGreaterThan(1.05); // a real punch-in
-    expect(Math.abs(plan.camera[i + 1]! - expected.x)).toBeLessThan(40);
-    expect(Math.abs(plan.camera[i + 2]! - expected.y)).toBeLessThan(40);
+    // the patched box's centre is as near the middle of the frame as the
+    // window's edges allow
+    const z = plan.camera[i]!;
+    expect(Math.abs(z * expected.x + plan.camera[i + 1]! - layout.canvasW / 2)).toBeLessThan(layout.canvasW / 4);
+    expect(Math.abs(z * expected.y + plan.camera[i + 2]! - layout.canvasH / 2)).toBeLessThan(layout.canvasH / 4);
   }, 120_000);
 
   it("operates controls like a person: eased scroll, settled press, varied typing, beat before Enter", async () => {

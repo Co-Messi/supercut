@@ -141,7 +141,9 @@ const checks: Check[] = [
       } catch (err) {
         return {
           ok: false,
-          detail: `FAIL, ${err instanceof Error ? err.message : String(err)} (run \`${playwrightInstallHint()}\`)`,
+          // first line only: Playwright's banner below it suggests `npx playwright
+          // install`, which can install a browser supercut does not use
+          detail: `FAIL, ${(err instanceof Error ? err.message : String(err)).split("\n")[0]} (run \`${playwrightInstallHint()}\`)`,
         };
       } finally {
         // always release the browser + server, even if import/launch threw mid-way

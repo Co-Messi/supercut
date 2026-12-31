@@ -209,6 +209,37 @@ describe("scene entry", () => {
   }, 60_000);
 });
 
+describe("results and on-screen text", () => {
+  it("scrolls a named result that is below the fold into view and frames it there", async () => {
+    const res = await record({
+      recipe: recipeOf([{
+        name: "below", url: `${app.url}/below`,
+        actions: [{ kind: "click", selector: "#run", focus_selector: "#result", duration_ms: 1200 }],
+      }]),
+      outDir: outDir("below"), seed: 4, captureFrames: false, allowPrivateNetwork: true,
+    });
+    expect(res.failedScenes).toEqual([]);
+    const ev = res.eventLog.events.find((e) => e.type === "click");
+    if (ev?.type !== "click" || !ev.focus_bbox) throw new Error("no framed click");
+    const [, y, , h] = ev.focus_bbox;
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(y + h).toBeLessThanOrEqual(res.eventLog.viewport.height);
+  }, 60_000);
+
+  it("copies cards and captions into the event log and gives a captioned scene time to be read", async () => {
+    const plain = recipeOf([{ name: "a", url: `${app.url}/controls`, actions: [click("#toggle")] }]);
+    const titles = { hook: "Stop guessing.", name: "Acme" };
+    const withText = parseRecipe({ ...plain, titles, scenes: [{ ...plain.scenes[0]!, caption: "Know in seconds" }] });
+    const dir = outDir("text");
+    await record({ recipe: withText, outDir: dir, seed: 4, captureFrames: false, allowPrivateNetwork: true });
+    const log = parseEventLog(JSON.parse(readFileSync(join(dir, "events.json"), "utf8")));
+    expect(log.titles).toEqual(titles);
+    const scene = log.events.find((e) => e.type === "scene");
+    expect(scene).toMatchObject({ caption: "Know in seconds" });
+    expect(scene!.t).toBeGreaterThanOrEqual(1_900); // pre-roll plus reading time
+  }, 60_000);
+});
+
 describe("aiming", () => {
   it("re-aims at a target that moved while the cursor travelled, and never presses what took its place", async () => {
     const { result: res, logs } = await logsDuring(() =>

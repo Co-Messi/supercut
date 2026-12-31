@@ -135,7 +135,8 @@ export interface RenderPlan {
    *  blend weight. The planner never blends (srcB = -1, k = 0 everywhere,
    *  see noSourceBlend); the host page contract still carries the field. */
   blend: number[];
-  /** flattened [z, fx, fy] per subframe: frames × SUBFRAMES × 3 (canvas coords) */
+  /** flattened [z, offX, offY] per subframe: frames × SUBFRAMES × 3. The
+   *  camera draws canvas point p at z·p + [offX, offY]. */
   camera: number[];
   /** flattened [x, y, pulse] per output frame (canvas coords; pulse 0..1) */
   cursor: number[];
@@ -150,19 +151,24 @@ export interface CameraSegment {
   z: number;
   fx: number;
   fy: number;
+  /** canvas box [x0, y0, x1, y1] this shot exists to show (see joinShots) */
+  keep?: [number, number, number, number];
 }
 
 /** MAXIMUM punch-in, reached only for small widgets, a plain bbox is inflated
  *  to a context region and fit-zoomed, so large targets zoom far less */
 export const ZOOM_TARGET = 1.42;
-/** camera starts moving this long before the click lands: the critically
- *  damped spring covers ~95% of a punch in 750ms, so the zoom has ARRIVED
- *  when the click happens instead of chasing it */
-export const ZOOM_LEAD_MS = 750;
-/** time for the spring to cover 90% of a punch (ωt ≈ 3.9 at OMEGA 6.5). A
+/** closest shot of a RESULT region: a narrow results column may fill more of
+ *  the frame than a control does, since it is the thing being read */
+export const RESULT_ZOOM_MAX = 1.62;
+/** camera starts moving this long before the click lands: the eased move
+ *  covers ~97% of a punch in 900ms, so the zoom has ARRIVED when the click
+ *  happens instead of chasing it */
+export const ZOOM_LEAD_MS = 900;
+/** time for the move to cover 90% of a punch (ωt ≈ 6.7 at OMEGA 10). A
  *  punch that cannot start this long before its event is skipped: a zoom
  *  landing after the click reads as the camera lagging the action. */
-export const ARRIVE_MS = 600;
+export const ARRIVE_MS = 670;
 export const ZOOM_DWELL_MS = 1200; // stays on target after the event
 /** a punch whose hold after the event would be shorter than this (the page
  *  navigates right after the click) is skipped, an in-out pump, not a shot */
@@ -182,9 +188,21 @@ const MERGE_DIST_FRAC = 0.5;
 /** a framed RESULT (focus_bbox) is the payoff, hold on it longer than a plain
  *  interaction so the viewer reads the graph/results before the camera moves */
 export const FOCUS_DWELL_MS = 2400;
-/** a result region should FILL the frame, not be punched-into and cropped:
- *  fit it to this fraction of the viewport (the rest is breathing room) */
-const FOCUS_FILL = 0.88;
+/** a plain target's context region fits this fraction of the viewport */
+const CONTEXT_FILL = 0.88;
+/** a result region should FILL the frame, not be cropped: its size ON THE
+ *  CANVAS fits this fraction of the canvas. The window itself covers only
+ *  part of the canvas at z=1, so even a full-page result gets a push in. */
+const FOCUS_FILL = 0.94;
+/** when the control and its result do not share a shot, the camera stays on
+ *  the control through the press and leaves for the result this long after */
+export const REVEAL_DELAY_MS = 120;
+/** the control counts as visible in the result's shot this far inside it */
+const SHOT_MARGIN_PX = 40;
+/** one shot holding two things (a control and its result, two beats in a row)
+ *  is worth it down to this zoom: fewer camera moves read as calmer, and
+ *  anything wider hardly frames either */
+const SHARED_SHOT_MIN_Z = 1.2;
 /** segments closer than this bridge into ONE held zoom, the camera glides
  *  between targets instead of pumping out/in per click. */
 const MERGE_GAP_MS = 3400;
@@ -211,9 +229,9 @@ export const MARKER_GAP_AFTER_MS = 4000;
  *  window is already covered by that gap's boundary */
 export const NAV_EVENT_GAP_BEFORE_MS = 200;
 export const NAV_EVENT_GAP_AFTER_MS = 1500;
-/** zoom-out lead before a scene change: from a full punch the spring reaches
- *  z ≤ 1.02 in ~710ms, so the camera is wide when the page changes */
-export const ZOOM_OUT_MS = 800;
+/** zoom-out lead before a scene change: from the closest shot the camera
+ *  reaches z ≤ 1.02 in ~840ms, so it is wide when the page changes */
+export const ZOOM_OUT_MS = 900;
 /** minimum picture after the last event's dwell */
 export const TAIL_MS = 1000;
 /** the take runs at least this long past the last punch's end, so the
@@ -225,11 +243,12 @@ export const SETTLE_TAIL_MS = 1700;
 export const FADE_IN_MS = 600;
 export const FADE_OUT_MS = 1800;
 const PULSE_MS = 350;
-/** critically damped spring: settles in about 4/OMEGA seconds. 6.5 is a calm,
- *  stately glide; a stiffer spring reads as restless */
-const OMEGA = 6.5;
+/** the camera eases through two critically damped springs in a row: it starts
+ *  as softly as it stops, where a single spring starts with a jerk. This is
+ *  the rate of each; the pair settles in about 9/OMEGA seconds. */
+const OMEGA = 10;
 
-/** what told the planner the page changed (reported in render-report.json) */
+/** what told the planner the page changed (reported in <video>.report.json) */
 export type BoundarySource =
   /** a later scene's entry navigation, which left a frame gap */
   | "scene-reload"
@@ -255,7 +274,10 @@ export interface Boundary {
   at: number;
 }
 
-export function defaultLayout(viewport: EventLog["viewport"]): Layout {
+/** the window's top edge when captions take the band under it */
+const CAPTION_WINDOW_TOP = 44;
+
+export function defaultLayout(viewport: EventLog["viewport"], opts: { captions?: boolean } = {}): Layout {
   const canvasW = 1920;
   const canvasH = 1080;
   const scale = 0.8;
@@ -264,7 +286,12 @@ export function defaultLayout(viewport: EventLog["viewport"]): Layout {
   return {
     canvasW,
     canvasH,
-    content: { x: Math.round((canvasW - w) / 2), y: Math.round((canvasH - h) / 2) - 8, w, h },
+    // captions sit on the stage under the window, so the window moves up
+    content: {
+      x: Math.round((canvasW - w) / 2),
+      y: opts.captions ? CAPTION_WINDOW_TOP : Math.round((canvasH - h) / 2) - 8,
+      w, h,
+    },
     cornerRadius: 22,
     viewport,
   };
@@ -319,6 +346,17 @@ export function cameraTransform(
   let offY = Math.min(Math.max(H / 2 - z * fy, restY + gy * (loY - restY)), restY + gy * (hiY - restY));
   offY = Math.min(Math.max(offY, loY), hiY);
   return [z, offX, offY];
+}
+
+/** the transform of a finished shot. The window's corners are round, so a shot
+ *  pushed into a corner of the page goes a little past the window's edge:
+ *  stopping exactly on it leaves a notch of background in the frame's corner. */
+export function shotTransform(layout: Layout, z: number, fx: number, fy: number): [number, number, number] {
+  const { canvasW: W, canvasH: H, content: c } = layout;
+  const r = 0.3 * layout.cornerRadius; // 1 - 1/sqrt(2) of the radius hides the arc
+  const inner = { x: c.x + r, y: c.y + r, w: c.w - 2 * r, h: c.h - 2 * r };
+  const covers = z * inner.w >= W && z * inner.h >= H;
+  return cameraTransform(z, fx, fy, W, H, covers ? inner : c);
 }
 
 /** map CSS px (viewport space) → canvas px (content space) */
@@ -503,7 +541,64 @@ export function effectiveFocus(e: { focus_bbox?: [number, number, number, number
   return w >= MIN_FOCUS_SIDE_PX && h >= MIN_FOCUS_SIDE_PX ? box : undefined;
 }
 
-/** why a beat got no punch-in (render-report.json) */
+/** the part of a beat's result region that is on screen, or undefined when
+ *  there is none worth framing (the camera then frames the control) */
+function visibleFocus(
+  e: { focus_bbox?: [number, number, number, number] | undefined },
+  viewport: { width: number; height: number },
+): [number, number, number, number] | undefined {
+  const box = effectiveFocus(e);
+  if (!box) return undefined;
+  const x0 = Math.max(0, box[0]);
+  const y0 = Math.max(0, box[1]);
+  const w = Math.min(viewport.width, box[0] + box[2]) - x0;
+  const h = Math.min(viewport.height, box[1] + box[3]) - y0;
+  return effectiveFocus({ focus_bbox: [x0, y0, w, h] });
+}
+
+/** size-aware zoom for a control: its bbox inflated to a context region, then
+ *  fitted. Small widgets reach ZOOM_TARGET, a full-viewport hero stays at 1. */
+function contextZoom(w: number, h: number, viewport: { width: number; height: number }): number {
+  const regionW = Math.max(w, MIN_CONTEXT_FRAC * viewport.width);
+  const regionH = Math.max(h, MIN_CONTEXT_FRAC * viewport.height);
+  return Math.max(1, Math.min(ZOOM_TARGET, (CONTEXT_FILL * viewport.width) / regionW, (CONTEXT_FILL * viewport.height) / regionH));
+}
+
+type Box = [number, number, number, number]; // x0, y0, x1, y1 in canvas px
+
+/** the on-screen part of a CSS [x, y, w, h] box, in canvas px */
+function canvasBox(layout: Layout, [x, y, w, h]: readonly number[]): Box {
+  const { width, height } = layout.viewport;
+  const cx = (v: number) => Math.min(width, Math.max(0, v));
+  const cy = (v: number) => Math.min(height, Math.max(0, v));
+  const a = toCanvas(layout, cx(x!), cy(y!));
+  const b = toCanvas(layout, cx(x! + w!), cy(y! + h!));
+  return [a.x, a.y, b.x, b.y];
+}
+
+function unionBox(a: Box, b: Box): Box {
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+}
+
+/** the closest shot that holds a canvas box */
+function fitBox(layout: Layout, b: Box): { z: number; fx: number; fy: number } {
+  const z = Math.min(
+    RESULT_ZOOM_MAX,
+    (FOCUS_FILL * layout.canvasW) / Math.max(1, b[2] - b[0]),
+    (FOCUS_FILL * layout.canvasH) / Math.max(1, b[3] - b[1]),
+  );
+  return { z: Math.max(1, z), fx: (b[0] + b[2]) / 2, fy: (b[1] + b[3]) / 2 };
+}
+
+/** is canvas point `p` on screen in a settled shot at zoom `z` on `focus`? */
+function inShot(layout: Layout, p: { x: number; y: number }, z: number, focus: { x: number; y: number }, margin = SHOT_MARGIN_PX): boolean {
+  const [k, ox, oy] = shotTransform(layout, z, focus.x, focus.y);
+  const x = k * p.x + ox;
+  const y = k * p.y + oy;
+  return x >= margin && x <= layout.canvasW - margin && y >= margin && y <= layout.canvasH - margin;
+}
+
+/** why a beat got no punch-in (<video>.report.json) */
 export type SkipReason =
   /** the framed region is so large that fitting it needs no zoom */
   | "fills-viewport"
@@ -523,6 +618,8 @@ export interface BeatDecision {
   target: "result" | "interaction";
   framed: boolean;
   reason?: SkipReason;
+  /** the result got its own shot, which starts after the press */
+  reveal?: boolean;
   /** the punch: zoom and its [start, end] before bridging */
   z?: number;
   start?: number;
@@ -550,7 +647,7 @@ export function planPunches(
     if (e.type !== "click" && e.type !== "hover" && e.type !== "type") continue;
     // prefer the result region (focus_bbox) when the action named one: the
     // camera holds on the payoff (graph/results), not the input that made it
-    const focusBox = effectiveFocus(e);
+    const focusBox = visibleFocus(e, layout.viewport);
     const [bx, by, bw, bh] = focusBox ?? e.bbox;
     const beat: BeatDecision = { t: e.t, type: e.type, selector: e.selector, target: focusBox ? "result" : "interaction", framed: false };
     beats.push(beat);
@@ -563,19 +660,16 @@ export function planPunches(
     let dwell: number;
     if (focusBox) {
       // a result region should FILL the frame (FOCUS_FILL), not be cropped
-      const fitW = (FOCUS_FILL * layout.viewport.width) / Math.max(bw, 1);
-      const fitH = (FOCUS_FILL * layout.viewport.height) / Math.max(bh, 1);
-      z = Math.max(1, Math.min(ZOOM_TARGET, fitW, fitH));
+      const s = layout.content.w / layout.viewport.width;
+      const fitW = (FOCUS_FILL * layout.canvasW) / (bw * s);
+      const fitH = (FOCUS_FILL * layout.canvasH) / (bh * s);
+      z = Math.max(1, Math.min(RESULT_ZOOM_MAX, fitW, fitH));
       dwell = FOCUS_DWELL_MS;
     } else {
       // size-aware punch for a plain interaction target: inflate the bbox to a
       // context region, then fit, small widgets reach ZOOM_TARGET, big
       // sections barely zoom, a full-viewport hero stays at z=1
-      const regionW = Math.max(bw, MIN_CONTEXT_FRAC * layout.viewport.width);
-      const regionH = Math.max(bh, MIN_CONTEXT_FRAC * layout.viewport.height);
-      const fitW = (FOCUS_FILL * layout.viewport.width) / regionW;
-      const fitH = (FOCUS_FILL * layout.viewport.height) / regionH;
-      z = Math.max(1, Math.min(ZOOM_TARGET, fitW, fitH));
+      z = contextZoom(bw, bh, layout.viewport);
       dwell = ZOOM_DWELL_MS;
     }
     if (z <= 1) {
@@ -584,21 +678,87 @@ export function planPunches(
     }
     // the establishing shot owns the page's opening; a punch that then cannot
     // arrive by its event is skipped rather than landing after the click
-    const start = Math.max(e.t - ZOOM_LEAD_MS, openingOf(boundaries, e.t) + ESTABLISH_MS);
-    if (start > e.t - ARRIVE_MS) {
+    let start = Math.max(e.t - ZOOM_LEAD_MS, openingOf(boundaries, e.t) + ESTABLISH_MS);
+    const arrives = start <= e.t - ARRIVE_MS;
+    // measured from the event: a result's own shot starts later, and must not
+    // slip past a page change that came in between
+    const end = Math.min(e.t + dwell, endLimit(boundaries, e.t));
+    if (end < e.t + MIN_HOLD_AFTER_EVENT_MS) {
+      beat.reason = arrives || (focusBox && e.type !== "hover") ? "page-changes-after" : "page-just-opened";
+      continue;
+    }
+    let keep = canvasBox(layout, [bx, by, bw, bh]);
+    if (focusBox && e.type !== "hover") {
+      // the press must be seen. One shot holds the control and its result when
+      // they fit; a result far from its control (a search box at the top, its
+      // results at the bottom) is a second shot, which the camera leaves for
+      // once the press has happened. It answers the press, so unlike a shot of
+      // the press itself it cannot arrive late.
+      const [cx, cy, cw, ch] = e.bbox;
+      const control = toCanvas(layout, cx + cw / 2, cy + ch / 2);
+      let shared = inShot(layout, control, z, focus);
+      if (!shared) {
+        const both = unionBox(keep, canvasBox(layout, e.bbox));
+        const fit = fitBox(layout, both);
+        if (fit.z >= SHARED_SHOT_MIN_Z) {
+          shared = true;
+          keep = both;
+          z = fit.z;
+          focus.x = fit.fx;
+          focus.y = fit.fy;
+        }
+      }
+      if (!arrives || !shared) {
+        const leave = e.t + REVEAL_DELAY_MS;
+        const controlZ = contextZoom(cw, ch, layout.viewport);
+        if (arrives && !shared && controlZ > 1) {
+          segments.push({ start, end: leave, z: controlZ, fx: control.x, fy: control.y, keep: canvasBox(layout, e.bbox) });
+        }
+        start = leave;
+        beat.reveal = true;
+      }
+    } else if (!arrives) {
       beat.reason = "page-just-opened";
       continue;
     }
-    const end = Math.min(e.t + dwell, endLimit(boundaries, start));
-    if (end < e.t + MIN_HOLD_AFTER_EVENT_MS) {
-      beat.reason = "page-changes-after";
-      continue;
-    }
     Object.assign(beat, { framed: true, z, start, end });
-    segments.push({ start, end, z, fx: focus.x, fy: focus.y });
+    segments.push({ start, end, z, fx: focus.x, fy: focus.y, keep });
   }
   segments.sort((a, b) => a.start - b.start);
   return { segments, beats };
+}
+
+/**
+ * Give neighbouring beats of one page the same shot when one holds them both.
+ * Every camera move costs the viewer attention: a small re-frame between two
+ * clicks on the same panel reads as a wobble, not as a new shot. Runs from the
+ * last beat back, so a run of beats settles on a single shot. Mutates
+ * `segments` (sorted by start).
+ */
+export function joinShots(segments: CameraSegment[], boundaries: Boundary[], layout: Layout): void {
+  const punches = segments.filter((s) => s.z > 1 && s.keep);
+  for (let i = punches.length - 2; i >= 0; i--) {
+    const cur = punches[i]!;
+    const next = punches[i + 1]!;
+    if (next.start - cur.end >= MERGE_GAP_MS || boundaryBetween(boundaries, cur.start, next.start)) continue;
+    const both = unionBox(cur.keep!, next.keep!);
+    const shot = { z: next.z, fx: next.fx, fy: next.fy };
+    const holds =
+      inShot(layout, { x: cur.keep![0], y: cur.keep![1] }, shot.z, { x: shot.fx, y: shot.fy }, 0) &&
+      inShot(layout, { x: cur.keep![2], y: cur.keep![3] }, shot.z, { x: shot.fx, y: shot.fy }, 0);
+    if (holds) {
+      Object.assign(cur, shot, { keep: both });
+      continue;
+    }
+    const fit = fitBox(layout, both);
+    if (fit.z < SHARED_SHOT_MIN_Z) continue;
+    // every later beat already sharing next's shot moves with it
+    for (const s of punches.slice(i + 1)) {
+      if (s.z !== shot.z || s.fx !== shot.fx || s.fy !== shot.fy) break;
+      Object.assign(s, fit, { keep: both });
+    }
+    Object.assign(cur, fit, { keep: both });
+  }
 }
 
 /**
@@ -722,8 +882,15 @@ function noSourceBlend(frames: number): number[] {
 }
 
 /**
- * Phase 6: spring integration at subframe resolution, flattened
- * [z, fx, fy] × SUBFRAMES per output frame.
+ * Phase 6: camera motion at subframe resolution, flattened [z, offX, offY] ×
+ * SUBFRAMES per output frame.
+ *
+ * Each target is a finished shot: its zoom and focus go through
+ * cameraTransform ONCE, which keeps the window's edges legal, and the camera
+ * then eases from the transform it has to that one. All three numbers share
+ * one easing, so every point of the page travels in a straight line. Easing
+ * the focus instead and correcting the edges on every frame bends the path:
+ * the correction switches on and off mid-move, and the picture shakes.
  *
  * 180° shutter: integrate 2×SUBFRAMES steps per frame but record only the
  * first half, so blur spans half the frame interval (halving ghost spacing,
@@ -735,36 +902,45 @@ function noSourceBlend(frames: number): number[] {
 export function integrateCamera(
   targetAt: (t: number) => { z: number; fx: number; fy: number },
   boundaries: Boundary[],
-  center: { x: number; y: number },
+  layout: Layout,
   frames: number,
   frameMs: number,
 ): number[] {
   const STEPS = SUBFRAMES * 2;
   const dt = frameMs / 1000 / STEPS;
-  const state = { z: 1, fx: center.x, fy: center.y, vz: 0, vfx: 0, vfy: 0 };
+  const wide = [1, 0, 0];
+  // two springs in a row: `lead` eases to the target, `cam` eases to `lead`
+  let lead = [...wide];
+  let cam = [...wide];
+  let vLead = [0, 0, 0];
+  let vCam = [0, 0, 0];
   const camera = new Array<number>(frames * SUBFRAMES * 3);
   const snaps = boundaries.filter((b) => b.snap).map((b) => b.in);
   let nextSnap = 0;
   let w = 0;
+  let shot: { z: number; fx: number; fy: number } | undefined;
+  let goal: number[] = wide;
   for (let f = 0; f < frames; f++) {
     while (nextSnap < snaps.length && snaps[nextSnap]! <= f * frameMs) {
       nextSnap++;
-      Object.assign(state, { z: 1, fx: center.x, fy: center.y, vz: 0, vfx: 0, vfy: 0 });
+      lead = [...wide];
+      cam = [...wide];
+      vLead = [0, 0, 0];
+      vCam = [0, 0, 0];
     }
     for (let s = 0; s < STEPS; s++) {
-      const t = f * frameMs + (s / STEPS) * frameMs;
-      const tgt = targetAt(t);
-      // critically damped: a = ω²(target − x) − 2ω·v
-      state.vz += (OMEGA * OMEGA * (tgt.z - state.z) - 2 * OMEGA * state.vz) * dt;
-      state.vfx += (OMEGA * OMEGA * (tgt.fx - state.fx) - 2 * OMEGA * state.vfx) * dt;
-      state.vfy += (OMEGA * OMEGA * (tgt.fy - state.fy) - 2 * OMEGA * state.vfy) * dt;
-      state.z += state.vz * dt;
-      state.fx += state.vfx * dt;
-      state.fy += state.vfy * dt;
-      if (s < SUBFRAMES) {
-        camera[w++] = state.z;
-        camera[w++] = state.fx;
-        camera[w++] = state.fy;
+      const tgt = targetAt(f * frameMs + (s / STEPS) * frameMs);
+      if (!shot || tgt.z !== shot.z || tgt.fx !== shot.fx || tgt.fy !== shot.fy) {
+        shot = tgt;
+        goal = tgt.z <= 1 ? wide : shotTransform(layout, tgt.z, tgt.fx, tgt.fy);
+      }
+      for (let k = 0; k < 3; k++) {
+        // critically damped: a = ω²(target − x) − 2ω·v
+        vLead[k]! += (OMEGA * OMEGA * (goal[k]! - lead[k]!) - 2 * OMEGA * vLead[k]!) * dt;
+        lead[k]! += vLead[k]! * dt;
+        vCam[k]! += (OMEGA * OMEGA * (lead[k]! - cam[k]!) - 2 * OMEGA * vCam[k]!) * dt;
+        cam[k]! += vCam[k]! * dt;
+        if (s < SUBFRAMES) camera[w++] = cam[k]!;
       }
     }
   }
@@ -808,7 +984,7 @@ export function cursorTrack(log: EventLog, layout: Layout, frames: number, frame
   return cursor;
 }
 
-/** what the planner decided and why: the material for render-report.json */
+/** what the planner decided and why: the material for <video>.report.json */
 export interface PlanDiagnostics {
   /** the take declared navigation_logged (unexplained gaps are stalls) */
   navigationLogged: boolean;
@@ -834,7 +1010,8 @@ export function planTake(
     throw new Error(`render plan: unreasonable fps ${fps}`);
   }
   const frameMs = 1000 / fps;
-  const layout = opts.layout ?? defaultLayout(log.viewport);
+  const captions = log.events.some((e) => e.type === "scene" && e.caption);
+  const layout = opts.layout ?? defaultLayout(log.viewport, { captions });
   const background =
     typeof opts.background === "object"
       ? opts.background
@@ -843,6 +1020,7 @@ export function planTake(
 
   const boundaries = detectBoundaries(log, frameIndex);
   const { segments, beats } = planPunches(log, layout, boundaries);
+  joinShots(segments, boundaries, layout);
   bridgeSegments(segments, boundaries, layout);
   const durationMs = takeDurationMs(log, frameIndex, segments);
   const frames = Math.ceil(durationMs / frameMs);
@@ -858,7 +1036,7 @@ export function planTake(
     },
     sourceByFrame: floorHoldSources(frameIndex, frames, frameMs),
     blend: noSourceBlend(frames),
-    camera: integrateCamera(cameraTargetAt(segments, boundaries, center), boundaries, center, frames, frameMs),
+    camera: integrateCamera(cameraTargetAt(segments, boundaries, center), boundaries, layout, frames, frameMs),
     cursor: cursorTrack(log, layout, frames, frameMs),
     sourceFiles: frameIndex.map((e) => e.file),
   };

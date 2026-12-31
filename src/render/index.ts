@@ -4,7 +4,7 @@
  *   takeDir (frames/ + events.json + frames-index.json)
  *      │
  *      ├─ gates: partial take, capture health, clock skew
- *      ├─ planTake (pure TS, plan.ts) → render-report.json beside the output
+ *      ├─ planTake (pure TS, plan.ts) → <video>.report.json beside the output
  *      ├─ localhost server: host page + take files, receives encoded stream
  *      ├─ full Chromium (channel "chromium"): draws plan, encodes H.264 annexb
  *      └─ ffmpeg as MUXER ONLY (-c copy) → final .mp4
@@ -16,12 +16,13 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { chromium, type Browser } from "playwright";
 import { MAX_BUDGET_MS, parseEventLog, type EventLog } from "../schema/index.js";
 import { buildBackground, FADE_IN_MS, FADE_OUT_MS, planTake, validateFrameIndex, type FrameIndexEntry } from "./plan.js";
+import { addTitles } from "./titles.js";
 import { applyTakeAdjustments, hasAdjustments, type TakeAdjustments } from "./adjust.js";
 import { removeOnExit } from "./temp.js";
 import { chromiumInstallCommand } from "../capture/browser-install.js";
@@ -71,7 +72,7 @@ export interface RenderOptions {
   /** QC holds and zooms applied to the take before planning; the take on
    *  disk is not changed */
   adjust?: TakeAdjustments;
-  /** the generate run this render belongs to, written into render-report.json */
+  /** the generate run this render belongs to, written into <video>.report.json */
   runId?: string;
 }
 
@@ -88,7 +89,7 @@ export interface RenderResult {
   music: string | null;
   /** the motion-blur accumulator the host page used */
   accumulator: AccumulatorInfo | null;
-  /** render-report.json beside the output */
+  /** <video>.report.json beside the output */
   reportFile: string;
   /** "framed 5 of 6 beats; 1 page change (1 scene-reload)" */
   summary: string;
@@ -122,6 +123,10 @@ export function resolveMusicTrack(spec: string | undefined, musicDir?: string): 
 /** the bundled default stage: deep blue-violet waves carry far more contrast
  *  behind a white app window than the procedural pastels */
 const DEFAULT_BACKGROUND = "cobalt";
+
+/** the typeface of the cards and captions, bundled so every machine renders
+ *  the same letters */
+const TITLE_FONT = fileURLToPath(new URL("../../assets/fonts/title.woff2", import.meta.url));
 
 /**
  * Resolve --bg: bundled wallpaper name (fuzzy-matched against
@@ -416,12 +421,15 @@ export async function renderTake(opts: RenderOptions): Promise<RenderResult> {
   // --music: resolved + validated here, before the plan and the browser, a
   // missing track must fail in milliseconds, not after a full encode
   const musicPath = resolveMusicTrack(opts.music);
-  const { plan, diagnostics } = planTake(log, frameIndex, {
+  const { plan: footage, diagnostics } = planTake(log, frameIndex, {
     background: bgIsImage
       ? { kind: "image", base: "#101010", blobs: [], light: true, vignette: 0.16 }
       : bgSpec,
   });
+  const plan = addTitles(footage, log, diagnostics.boundaries.filter((b) => b.source === "scene-reload").map((b) => b.in));
   const durationMs = (plan.frames * 1000) / plan.fps;
+
+  diagnostics.durationMs = durationMs; // the whole video, cards included
 
   const planJson = JSON.stringify(plan);
 
@@ -454,7 +462,8 @@ export async function renderTake(opts: RenderOptions): Promise<RenderResult> {
   console.error(planSummaryLine(diagnostics));
   const overLimit = overLimitWarning(durationMs, MAX_BUDGET_MS);
   if (overLimit) console.error(overLimit);
-  const reportFile = join(dirname(outFile), "render-report.json");
+  // named after the video, so two renders into one folder keep both reports
+  const reportFile = join(dirname(outFile), `${basename(outFile, extname(outFile))}.report.json`);
   const report: RenderReport = buildRenderReport({
     takeDir,
     outFile,
@@ -465,6 +474,7 @@ export async function renderTake(opts: RenderOptions): Promise<RenderResult> {
     source: { frames: frameIndex.length, avgFps: health.avgSourceFps, failedScenes: log.failed_scenes ?? [] },
   });
   if (opts.runId) report.runId = opts.runId;
+  if (plan.footageStart > 0) report.video.footageStartS = Math.round((plan.footageStart * 1000) / plan.fps) / 1000;
   const writeReport = (patch: Partial<RenderReport>): void => {
     Object.assign(report, patch);
     try {
@@ -530,6 +540,10 @@ export async function renderTake(opts: RenderOptions): Promise<RenderResult> {
         res.writeHead(404);
         res.end();
       }
+    } else if (url === "/font") {
+      if (!requireToken()) return;
+      res.writeHead(200, { "content-type": "font/woff2" });
+      res.end(readFileSync(TITLE_FONT));
     } else if (url === "/take/bg" && bgIsImage) {
       if (!requireToken()) return;
       const ext = bgSpec.toLowerCase();

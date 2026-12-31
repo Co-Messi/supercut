@@ -2,28 +2,49 @@
   "version": 0,
   "app_url": "http://127.0.0.1:4319",
   "music_track": "daybreak",
+  "titles": {
+    "hook": "Forty charts. Which one matters?",
+    "name": "Lumon Metrics",
+    "tagline": "Numbers your team actually reads"
+  },
   "scenes": [
     {
-      "name": "the-pitch-and-signup",
-      "priority": 1,
+      "name": "sign-up",
+      "priority": 2,
       "entry": { "url": "http://127.0.0.1:4319/", "prelude": [] },
       "depends_on": [],
+      "caption": "One field, and you are in",
       "actions": [
-        { "kind": "click", "selector": "#cta", "duration_ms": 1400 },
-        { "kind": "type", "selector": "#email", "text": "ada@lumon.dev", "duration_ms": 1900 },
-        { "kind": "click", "selector": "#join", "focus_selector": "#signup", "duration_ms": 1500 }
+        { "kind": "click", "selector": "#cta", "duration_ms": 1200 },
+        { "kind": "type", "selector": "#email", "text": "ada@lumon.dev", "duration_ms": 2200 },
+        { "kind": "click", "selector": "#join", "duration_ms": 1300 }
+      ],
+      "hold_ms": 600
+    },
+    {
+      "name": "zoom-out-in-time",
+      "priority": 1,
+      "entry": { "url": "http://127.0.0.1:4319/dash/", "prelude": [] },
+      "depends_on": [],
+      "caption": "From this week to this quarter",
+      "actions": [
+        { "kind": "click", "selector": "#range-30", "focus_selector": "#board", "duration_ms": 1500 },
+        { "kind": "click", "selector": "#range-90", "focus_selector": "#board", "duration_ms": 1500 }
       ],
       "hold_ms": 900
     },
     {
-      "name": "the-live-product",
-      "priority": 2,
+      "name": "find-the-region",
+      "priority": 1,
       "entry": { "url": "http://127.0.0.1:4319/dash/", "prelude": [] },
       "depends_on": [],
+      "caption": "See which region moved the number",
       "actions": [
-        { "kind": "hover", "selector": "#task-ship", "focus_selector": "#tasks", "duration_ms": 1600 }
+        { "kind": "click", "selector": "#region-na", "focus_selector": "#chart", "duration_ms": 1500 },
+        { "kind": "click", "selector": "#region-eu", "focus_selector": "#chart", "duration_ms": 1500 },
+        { "kind": "click", "selector": "#metric-signups", "focus_selector": "#chart", "duration_ms": 1700 }
       ],
-      "hold_ms": 1000
+      "hold_ms": 1400
     }
   ]
 }

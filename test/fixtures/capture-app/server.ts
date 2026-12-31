@@ -193,6 +193,13 @@ const CONTROLS = `<!doctype html><html><head><meta charset="utf-8"><title>Contro
   </script>
 </body></html>`;
 
+/** a control whose result appears far below the fold */
+const BELOW = `<!doctype html><html><head><meta charset="utf-8"><title>Below</title>${BASE_STYLE}
+<style>#result{position:absolute;top:1500px;left:200px;width:700px;height:400px;background:#dbeafe} footer{position:absolute;top:2600px}</style></head><body>
+  <button id="run" onclick="document.getElementById('result').textContent = '42 rows'">Run report</button>
+  <div id="result"></div><footer>end</footer>
+</body></html>`;
+
 /** fields with content worth keeping: a rich text editor (contentEditable),
  *  two prefilled textareas, and a static block that swallows the focusing
  *  press. Reports every key and the fields' contents after each change. */
@@ -252,6 +259,7 @@ export async function startCaptureApp(): Promise<CaptureApp> {
       case "/stall": return html(res, STALL);
       case "/moving": return html(res, MOVING);
       case "/covered": return html(res, COVERED);
+      case "/below": return html(res, BELOW);
       case "/controls": return html(res, CONTROLS);
       case "/editor": return html(res, EDITOR);
       case "/slow-paint": {

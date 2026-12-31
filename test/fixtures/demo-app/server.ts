@@ -287,12 +287,12 @@ const CRUD = `<!doctype html><html><head><meta charset="utf-8"><title>Lumon: Cus
     <span>Danger zone</span><button style="width:200px;height:90px">Delete workspace</button></div>
 </body></html>`;
 
-/** a responsive page: one control exists only at the filmed width (1920),
- *  another only below 1400. The crawl must see the layout that is filmed. */
+/** a responsive page: one control exists only at the filmed width (1280),
+ *  another only below 1100. The crawl must see the layout that is filmed. */
 const WIDE = `<!doctype html><html><head><meta charset="utf-8"><title>Lumon: Wide</title>
 <style>body{font:16px sans-serif;padding:40px} #wide-only{display:none} #narrow-only{display:inline-block}
-@media (min-width: 1600px) { #wide-only{display:inline-block} }
-@media (min-width: 1400px) { #narrow-only{display:none} }</style></head><body>
+@media (min-width: 1200px) { #wide-only{display:inline-block} }
+@media (min-width: 1100px) { #narrow-only{display:none} }</style></head><body>
   <h1>Responsive</h1>
   <button id="wide-only">Open the side panel</button>
   <button id="narrow-only">Open the menu</button>

@@ -1,5 +1,5 @@
 /**
- * render-report.json: what the renderer decided and why, written next to the
+ * <video>.report.json: what the renderer decided and why, written next to the
  * output video. The plan's boundaries (and the evidence for each), every beat
  * framed or skipped with its reason, the measured output length against the
  * 60s limit, the capture's source fps, the blur accumulator the page used,
@@ -95,7 +95,12 @@ export interface RenderReport {
   take: string;
   output: string;
   summary: string;
-  video: { durationS: number; frames: number; fps: number; limitS: number; overLimit: boolean };
+  video: {
+    durationS: number; frames: number; fps: number; limitS: number; overLimit: boolean;
+    /** where the footage starts, after an opening card; `boundaries` and
+     *  `beats` times count from here */
+    footageStartS?: number;
+  };
   source: { frames: number; avgFps: number; navigationLogged: boolean; failedScenes: string[] };
   boundaries: { source: BoundarySource; at: number; cut: boolean; wideBy: number; newPageAt: number }[];
   beats: {
@@ -105,6 +110,7 @@ export interface RenderReport {
     target: BeatDecision["target"];
     framed: boolean;
     reason?: SkipReason;
+    reveal?: boolean;
     zoom?: number;
     shot?: [number, number];
   }[];
@@ -147,6 +153,7 @@ export function buildRenderReport(input: RenderReportInput): RenderReport {
       target: b.target,
       framed: b.framed,
       ...(b.reason ? { reason: b.reason } : {}),
+      ...(b.reveal ? { reveal: true } : {}),
       ...(b.z !== undefined ? { zoom: Math.round(b.z * 1000) / 1000 } : {}),
       ...(b.start !== undefined && b.end !== undefined ? { shot: [r1(b.start), r1(b.end)] as [number, number] } : {}),
     })),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { caption, CAPTION_READ_MS, cardsMs, titles } from "./titles.js";
 
 /**
  * Recipe Schema v0, the filming script.
@@ -129,6 +130,8 @@ export const scene = z.object({
   }).strict(),
   depends_on: z.array(z.string()).default([]),
   actions: z.array(action).min(1),
+  /** One line shown under the app window while this scene opens. */
+  caption: caption.optional(),
   /** Extra hold on the scene's last frame, ms. PATCHABLE by QC. */
   hold_ms: z.number().int().nonnegative().max(MAX_BUDGET_MS).default(0),
 }).strict();
@@ -140,6 +143,8 @@ export const recipe = z.object({
    *  path) may name custom audio files or anything else for back-compat. The
    *  bundled-track enum is enforced on the DIRECTOR's output in script.ts. */
   music_track: z.string().min(1),
+  /** opening and closing cards; both optional */
+  titles: titles.optional(),
   scenes: z.array(scene).min(1),
 }).strict();
 
@@ -201,7 +206,11 @@ export function takeTailMs(r: Recipe): number {
 /** the rendered video's expected length: scene budgets plus the take's
  *  overhead (an action that overruns its slot can still add to it) */
 export function estimatedTakeMs(r: Recipe): number {
-  return totalBudgetMs(r) + TAKE_HEAD_MS + SCENE_CHANGE_MS * Math.max(0, r.scenes.length - 1) + takeTailMs(r);
+  const captioned = r.scenes.filter((s) => s.caption).length;
+  return (
+    totalBudgetMs(r) + TAKE_HEAD_MS + SCENE_CHANGE_MS * Math.max(0, r.scenes.length - 1) + takeTailMs(r) +
+    captioned * CAPTION_READ_MS + cardsMs(r.titles)
+  );
 }
 
 /**

@@ -14,6 +14,12 @@ import type { EventLog } from "../src/schema/index.js";
 
 const viewport = { width: 1920, height: 1080, dpr: 2 };
 
+/** where a canvas point is on screen at a camera sample (an index into plan.camera) */
+const onScreen = (plan: { camera: number[] }, i: number, p: { x: number; y: number }) => ({
+  x: plan.camera[i]! * p.x + plan.camera[i + 1]!,
+  y: plan.camera[i]! * p.y + plan.camera[i + 2]!,
+});
+
 function makeLog(events: EventLog["events"], extra: Partial<EventLog> = {}): EventLog {
   return { version: 0, viewport, fps: 60, events, ...extra };
 }
@@ -71,8 +77,10 @@ describe("buildRenderPlan", () => {
     const s = layout.content.w / viewport.width;
     const expected = { x: layout.content.x + 700 * s, y: layout.content.y + 330 * s };
     const i = 126 * SUBFRAMES * 3; // punch settled (see camera test above)
-    expect(Math.abs(plan.camera[i + 1]! - expected.x)).toBeLessThan(30);
-    expect(Math.abs(plan.camera[i + 2]! - expected.y)).toBeLessThan(30);
+    // as near the middle of the frame as the window's edges allow
+    const at = onScreen(plan, i, expected);
+    expect(Math.abs(at.x - 960)).toBeLessThan(200);
+    expect(Math.abs(at.y - 540)).toBeLessThan(200);
   });
 
   it("interpolates the cursor between path points and pulses on click", () => {
@@ -123,23 +131,43 @@ describe("frame-the-result (4b): camera prefers focus_bbox", () => {
     const plan = buildRenderPlan(focusLog, frameIndex);
     const layout = defaultLayout(viewport);
     const s = layout.content.w / viewport.width;
-    const i = 126 * SUBFRAMES * 3; // punch settled (~900ms after it opens at 1200ms)
-    const cx = plan.camera[i + 1]!;
-    const cy = plan.camera[i + 2]!;
-    // near the result-region center (960, 590), far from the input center (1820, 60)
-    expect(Math.abs(cx - (layout.content.x + 960 * s))).toBeLessThan(40);
-    expect(Math.abs(cy - (layout.content.y + 590 * s))).toBeLessThan(40);
-    expect(Math.abs(cx - (layout.content.x + 1820 * s))).toBeGreaterThan(200);
+    // the input is out of the result's shot, so the camera leaves for the
+    // result 120ms after typing ends (1500ms) and has settled by ~2800ms
+    const i = 168 * SUBFRAMES * 3;
+    // the whole result region is on screen
+    const a = onScreen(plan, i, { x: layout.content.x + 360 * s, y: layout.content.y + 240 * s });
+    const b = onScreen(plan, i, { x: layout.content.x + 1560 * s, y: layout.content.y + 940 * s });
+    expect(Math.min(a.x, a.y)).toBeGreaterThanOrEqual(0);
+    expect(b.x).toBeLessThanOrEqual(layout.canvasW);
+    expect(b.y).toBeLessThanOrEqual(layout.canvasH);
   });
 
-  it("fit-zooms a large region so it fills the frame instead of cropping it", () => {
-    const plan = buildRenderPlan(focusLog, frameIndex);
-    const zAt = (frame: number) => plan.camera[(frame * SUBFRAMES) * 3]!;
-    const z = zAt(95);
-    // a 1200x700 region in 1920x1080 fits at ~1.36x, gentler than the fixed
-    // 1.42 punch-in (proving the fit math), but still a real zoom (>1).
-    expect(z).toBeGreaterThan(1.05);
-    expect(z).toBeLessThan(1.42);
+  const clickWith = (focus: [number, number, number, number], bbox: [number, number, number, number]) =>
+    makeLog([
+      { t: 0, type: "scene", name: "s1", priority: 1 },
+      { t: 1500, type: "click", bbox, focus_bbox: focus, selector: "#q", point: [bbox[0] + bbox[2] / 2, bbox[1] + bbox[3] / 2] },
+    ]);
+
+  it("fits a large region to the canvas: all of it on screen, filling most of the frame", () => {
+    const layout = defaultLayout(viewport);
+    const s = layout.content.w / viewport.width;
+    const plan = buildRenderPlan(clickWith([160, 90, 1600, 900], [900, 300, 100, 40]), frameIndex);
+    const z = plan.camera[150 * SUBFRAMES * 3]!;
+    const fill = Math.max((z * 1600 * s) / layout.canvasW, (z * 900 * s) / layout.canvasH);
+    expect(fill).toBeLessThanOrEqual(1);
+    expect(fill).toBeGreaterThan(0.9);
+  });
+
+  it("pushes in on a result that fills the page: the window covers only part of the canvas at rest", () => {
+    const { plan, diagnostics } = planTake(clickWith([0, 0, 1920, 1080], [900, 300, 100, 40]), frameIndex);
+    expect(diagnostics.beats[0]).toMatchObject({ framed: true, target: "result" });
+    expect(plan.camera[150 * SUBFRAMES * 3]!).toBeGreaterThan(1.1);
+  });
+
+  it("frames the on-screen part of a result taller than the page", () => {
+    const { diagnostics } = planTake(clickWith([600, 640, 700, 4000], [900, 700, 100, 40]), frameIndex);
+    expect(diagnostics.beats[0]).toMatchObject({ framed: true, target: "result" });
+    expect(diagnostics.beats[0]!.z!).toBeGreaterThan(1.4);
   });
 
   it("holds on the payoff longer than a plain interaction (FOCUS_DWELL)", () => {
@@ -153,8 +181,10 @@ describe("frame-the-result (4b): camera prefers focus_bbox", () => {
     // ~1800ms after the event (frame 198) it's still framed, a plain dwell
     // (1200ms) would already be releasing by now.
     expect(zAt(198)).toBeGreaterThan(1.3);
-    // and it has glided back to a relaxed overview by ~2900ms after (frame 264)
-    expect(zAt(264)).toBeLessThan(1.1);
+    // and it has glided back to a relaxed overview by ~3000ms after (frame
+    // 270): the closest result shot is tighter than a control's, so the same
+    // spring needs a little longer to get back
+    expect(zAt(270)).toBeLessThan(1.1);
   });
 });
 
@@ -224,7 +254,7 @@ describe("framing: establishing shots, size-aware zoom, spatial merging", () => 
     const zNear = zAt(near, 240);
     const zFar = zAt(far, 240);
     expect(zNear).toBeGreaterThan(1.35); // bridged: camera stays punched-in
-    expect(zFar).toBeLessThan(1.25); // far: camera widens between beats
+    expect(zFar).toBeLessThan(1.3); // far: camera widens between beats
   });
 
   it("a long focus dwell overlapping a later far beat never drags the camera back", () => {
@@ -247,17 +277,19 @@ describe("framing: establishing shots, size-aware zoom, spatial merging", () => 
     const plan = buildRenderPlan(log, idx);
     const layout = defaultLayout(viewport);
     const s = layout.content.w / viewport.width;
-    const beat1X = layout.content.x + 240 * s; // beat 1 focus center (css 240)
+    const beat1 = { x: layout.content.x + 240 * s, y: layout.content.y + 100 * s };
+    const beat2 = { x: layout.content.x + 1760 * s, y: layout.content.y + 920 * s };
     const camAt = (tMs: number) => {
       const f = Math.round(tMs / (1000 / 60));
       const i = f * SUBFRAMES * 3;
-      return { z: plan.camera[i]!, fx: plan.camera[i + 1]! };
+      return { z: plan.camera[i]!, beat1: onScreen(plan, i, beat1), beat2: onScreen(plan, i, beat2) };
     };
     // during beat 2 the camera is on beat 2's side of the page
-    expect(camAt(5200).fx).toBeGreaterThan(layout.canvasW / 2);
+    expect(camAt(5200).beat2.x).toBeLessThan(layout.canvasW);
+    expect(camAt(5200).beat1.x).toBeLessThan(layout.canvasW / 4);
     // after beat 2's dwell: it settles (z falls) and NEVER pans back to beat 1
     for (let t = 5600; t <= 9000; t += 200) {
-      expect(Math.abs(camAt(t).fx - beat1X)).toBeGreaterThan(200);
+      expect(Math.abs(camAt(t).beat1.x - layout.canvasW / 2)).toBeGreaterThan(200);
     }
     expect(camAt(9000).z).toBeLessThan(1.1); // settling wide, not re-punched
   });

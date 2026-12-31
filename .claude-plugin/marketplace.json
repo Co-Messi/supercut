@@ -10,7 +10,7 @@
     {
       "name": "supercut",
       "description": "Let your coding agent direct a cinematic launch video of your running web app. No LLM API key needed.",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "source": "./",
       "category": "productivity",
       "tags": ["launch-video", "demo-video", "playwright"]

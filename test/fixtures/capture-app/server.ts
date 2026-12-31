@@ -176,6 +176,23 @@ const COVERED = `<!doctype html><html><head><meta charset="utf-8"><title>Covered
   </script>
 </body></html>`;
 
+/** controls whose box centre is not the element itself: a styled switch (the
+ *  real checkbox sits under its label's painted track) and a link that wraps,
+ *  so the centre of its box is empty space between its two lines */
+const CONTROLS = `<!doctype html><html><head><meta charset="utf-8"><title>Controls</title>${BASE_STYLE}${SEND}
+<style>.switch{position:relative;display:inline-block;width:64px;height:34px}
+.switch input{position:absolute;inset:0;width:64px;height:34px;margin:0;opacity:0}
+.track{position:absolute;inset:0;border-radius:17px;background:#9ca3af}
+#para{width:420px;font-size:20px;line-height:3} #lead{display:inline-block;width:300px} #wrapped{display:inline;padding:0}</style></head><body>
+  <h1>Settings</h1>
+  <label class="switch"><input id="toggle" type="checkbox"><span class="track"></span></label>
+  <p id="para"><span id="lead">Read the notes in</span><a id="wrapped" href="#more">the full<br>announcement</a></p>
+  <script>
+    document.getElementById("toggle").addEventListener("change", (e) => send({ ev: "toggle", checked: e.target.checked }));
+    document.getElementById("wrapped").addEventListener("click", () => send({ ev: "click", id: "wrapped" }));
+  </script>
+</body></html>`;
+
 /** fields with content worth keeping: a rich text editor (contentEditable),
  *  two prefilled textareas, and a static block that swallows the focusing
  *  press. Reports every key and the fields' contents after each change. */
@@ -235,6 +252,7 @@ export async function startCaptureApp(): Promise<CaptureApp> {
       case "/stall": return html(res, STALL);
       case "/moving": return html(res, MOVING);
       case "/covered": return html(res, COVERED);
+      case "/controls": return html(res, CONTROLS);
       case "/editor": return html(res, EDITOR);
       case "/slow-paint": {
         // the document commits on the first bytes; its first paint waits for the body

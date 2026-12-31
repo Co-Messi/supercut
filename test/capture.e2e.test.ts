@@ -242,6 +242,28 @@ describe("aiming", () => {
     expect(logs.filter((l) => l.ev === "down" || l.ev === "click")).toEqual([]);
     expect(res.eventLog.events.some((e) => e.type === "click")).toBe(false);
   }, 60_000);
+
+  it("flips a styled switch whose checkbox sits under its label's painted track", async () => {
+    const { result: res, logs } = await logsDuring(() =>
+      record({
+        recipe: recipeOf([{ name: "switch", url: `${app.url}/controls`, actions: [click("#toggle")] }]),
+        outDir: outDir("switch"), seed: 4, captureFrames: false, allowPrivateNetwork: true,
+      }),
+    );
+    expect(res.sceneErrors).toEqual({});
+    expect(logs.filter((l) => l.ev === "toggle").map((l) => l.checked)).toEqual([true]);
+  }, 60_000);
+
+  it("presses a line of a wrapped link when the centre of its box is empty", async () => {
+    const { result: res, logs } = await logsDuring(() =>
+      record({
+        recipe: recipeOf([{ name: "wrapped", url: `${app.url}/controls`, actions: [click("#wrapped")] }]),
+        outDir: outDir("wrapped"), seed: 4, captureFrames: false, allowPrivateNetwork: true,
+      }),
+    );
+    expect(res.sceneErrors).toEqual({});
+    expect(logs.filter((l) => l.ev === "click").map((l) => l.id)).toEqual(["wrapped"]);
+  }, 60_000);
 });
 
 type Keys = { down: string[]; press: string[]; up: string[]; input: [string, string | null][] };

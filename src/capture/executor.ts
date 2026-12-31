@@ -552,14 +552,14 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
    * before the travel is stale. Passes when the topmost element at (x, y),
    * descending through open shadow roots, is the target or inside it in the
    * composed tree. A target that is itself an iframe passes when the iframe is
-   * on top. On a miss it reports the target's current centre, so the caller
-   * can re-aim, and what is in the way, so a failure says why.
+   * on top. On a miss it reports the point to press instead, so the caller can
+   * re-aim, and what is in the way, so a failure says why.
    */
   async function aimCheck(
     selector: string,
     x: number,
     y: number,
-  ): Promise<{ ok: boolean; box: [number, number, number, number]; center: [number, number]; blocker: string }> {
+  ): Promise<{ ok: boolean; box: [number, number, number, number]; point: [number, number]; blocker: string }> {
     return page
       .locator(selector)
       .first()
@@ -574,9 +574,15 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
             }
             return hit;
           };
+          // the target's own label counts as the target: pressing it activates
+          // the control (a styled switch hides its checkbox under the label's
+          // painted track), unless the press is on another control inside it
           const lands = (hit: Element | null): boolean => {
+            let otherControl = false;
             for (let n: Node | null = hit; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null) {
               if (n === el) return true;
+              if (n instanceof HTMLLabelElement && n.control === el) return !otherControl;
+              if (n instanceof Element && n.matches("a[href], button, input, select, textarea")) otherControl = true;
             }
             return false;
           };
@@ -584,10 +590,21 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
           const hit = deepHit(pt.x, pt.y);
           const name = (e: Element | null): string =>
             e ? e.tagName.toLowerCase() + (e.id ? `#${e.id}` : "") : "nothing";
+          // where a press would land now: the box's centre, or the centre of
+          // one of its line boxes (a wrapped link has empty space at the centre)
+          let point: [number, number] = [r.left + r.width / 2, r.top + r.height / 2];
+          if (!lands(deepHit(point[0], point[1]))) {
+            for (const line of Array.from(el.getClientRects())) {
+              const c: [number, number] = [line.left + line.width / 2, line.top + line.height / 2];
+              if (!lands(deepHit(c[0], c[1]))) continue;
+              point = c;
+              break;
+            }
+          }
           return {
             ok: lands(hit),
             box: [r.left, r.top, r.width, r.height] as [number, number, number, number],
-            center: [r.left + r.width / 2, r.top + r.height / 2] as [number, number],
+            point,
             blocker: name(hit),
           };
         },
@@ -788,7 +805,8 @@ export async function record(opts: RecordOptions): Promise<RecordResult> {
             // view if the page moved it out)
             const fresh = await targetBox(a.selector);
             const reaimT = Math.max(observedNow(), pathEndT);
-            target = { x: fresh.x + fresh.w / 2, y: fresh.y + fresh.h / 2 };
+            const { point } = await aimCheck(a.selector, fresh.x + fresh.w / 2, fresh.y + fresh.h / 2);
+            target = { x: point[0], y: point[1] };
             const fix = cursorPath({
               from: { ...cursor }, to: target, targetWidth: fresh.w, maxDurationMs: REAIM_TRAVEL_MS, rng,
             });

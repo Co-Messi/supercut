@@ -25,7 +25,7 @@ Fixes for the 2026-10-09 adversarial review.
 
 ### Fixed
 
-- A click hit-tests the press point right before pressing, re-aims once if the target moved, and fails the scene instead of pressing whatever covered it. The logged click is where the press landed.
+- A click hit-tests the press point right before pressing, re-aims once if the target moved, and fails the scene instead of pressing whatever covered it. The logged click is where the press landed. A styled switch (its checkbox under its label) and a link that wraps onto two lines are pressed where they respond.
 - `type` sends keys only to a focused text field that is the target, clears only its own input or textarea, and appends in a rich text editor instead of selecting the whole document.
 - A field whose form submits through a destructive control can be typed into but never submitted.
 - A table row with a nested Delete button is judged by its own label, so admin tables stay filmable.

@@ -680,6 +680,13 @@ export function planPunches(
     // arrive by its event is skipped rather than landing after the click
     let start = Math.max(e.t - ZOOM_LEAD_MS, openingOf(boundaries, e.t) + ESTABLISH_MS);
     const arrives = start <= e.t - ARRIVE_MS;
+    // measured from the event: a result's own shot starts later, and must not
+    // slip past a page change that came in between
+    const end = Math.min(e.t + dwell, endLimit(boundaries, e.t));
+    if (end < e.t + MIN_HOLD_AFTER_EVENT_MS) {
+      beat.reason = arrives || (focusBox && e.type !== "hover") ? "page-changes-after" : "page-just-opened";
+      continue;
+    }
     let keep = canvasBox(layout, [bx, by, bw, bh]);
     if (focusBox && e.type !== "hover") {
       // the press must be seen. One shot holds the control and its result when
@@ -705,18 +712,13 @@ export function planPunches(
         const leave = e.t + REVEAL_DELAY_MS;
         const controlZ = contextZoom(cw, ch, layout.viewport);
         if (arrives && !shared && controlZ > 1) {
-          segments.push({ start, end: Math.min(leave, endLimit(boundaries, start)), z: controlZ, fx: control.x, fy: control.y, keep: canvasBox(layout, e.bbox) });
+          segments.push({ start, end: leave, z: controlZ, fx: control.x, fy: control.y, keep: canvasBox(layout, e.bbox) });
         }
         start = leave;
         beat.reveal = true;
       }
     } else if (!arrives) {
       beat.reason = "page-just-opened";
-      continue;
-    }
-    const end = Math.min(e.t + dwell, endLimit(boundaries, start));
-    if (end < e.t + MIN_HOLD_AFTER_EVENT_MS) {
-      beat.reason = "page-changes-after";
       continue;
     }
     Object.assign(beat, { framed: true, z, start, end });

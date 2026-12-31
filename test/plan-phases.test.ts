@@ -132,6 +132,29 @@ describe("phase 2: beats and punches", () => {
   });
 });
 
+describe("a result with its own shot stays on its own page", () => {
+  // a control in the top-left corner and a result in the opposite one: no
+  // single shot holds both, so the result's shot starts after the press
+  const farResult = (t: number) => ({
+    t, type: "click" as const, bbox: [10, 10, 80, 30] as [number, number, number, number], selector: "#go",
+    point: [50, 25] as [number, number], focus_bbox: [1300, 700, 600, 360] as [number, number, number, number],
+  });
+
+  it("is a second shot when the page stays", () => {
+    const { beats } = planPunches(makeLog([scene(0, "a"), farResult(2000)]), layout, []);
+    expect(beats[0]).toMatchObject({ framed: true, reveal: true, start: 2120 });
+  });
+
+  it("is dropped, with the press's shot, when the page changes before it could start", () => {
+    const log = makeLog([scene(0, "a"), farResult(2000), { t: 2050, type: "navigation" }]);
+    const boundaries = detectBoundaries(log, frames(500, 17));
+    const { beats, segments } = planPunches(log, layout, boundaries);
+    expect(beats[0]).toMatchObject({ framed: false, reason: "page-changes-after" });
+    // nothing zooms: not the page that is leaving, and not the one that opens
+    expect(segments.filter((s) => s.z > 1)).toEqual([]);
+  });
+});
+
 describe("degenerate focus boxes", () => {
   // a zero-area or sliver focus_bbox (a bad QC/LLM zoom patch) fit-zooms to
   // the maximum punch into one corner. It names no result region: the beat

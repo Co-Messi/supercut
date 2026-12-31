@@ -24,7 +24,9 @@ const MAX_ISSUES = 8;
 export function formatZodError(err: ZodError): string {
   const lines = err.issues.slice(0, MAX_ISSUES).map((i) => {
     const where = i.path.length ? i.path.join(".") : "(root)";
-    return `  ${where}: ${i.message}`;
+    // a missing field reads as "Required", not as a type mismatch with undefined
+    const missing = i.code === "invalid_type" && /received undefined$/.test(i.message);
+    return `  ${where}: ${missing ? "Required" : i.message}`;
   });
   const more = err.issues.length - lines.length;
   if (more > 0) lines.push(`  ...and ${more} more`);

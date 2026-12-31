@@ -20,7 +20,7 @@ Fixes for the 2026-10-09 adversarial review.
 - The crawl runs at the recorder's 1920x1080 viewport, reads source routes from Next.js apps only, and takes source routes and discovered links in turn.
 - The token ceiling is checked before every attempt and charges the worst case for any failure after the request may have been sent (a reset connection, a 5xx). Prompt estimates count CJK and other non-ASCII characters as a token each, and the per-image estimate rises to what the provider actually bills.
 - The CLI's default output directory is `supercut-out/`.
-- `playwright` is pinned to 1.60.0, the version CI tests.
+- `playwright` is pinned to 1.66.1, the version CI tests (1.60 does not support Ubuntu 26.04). `zod` moves to version 4 (security advisory GHSA-mrhx-c7xc-m3w5).
 - Releases publish through npm trusted publishing with provenance, only after the whole CI suite passes on the tagged commit. CI also runs on Node 24.
 
 ### Fixed

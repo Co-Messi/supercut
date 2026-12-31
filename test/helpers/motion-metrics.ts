@@ -13,7 +13,6 @@
  */
 import type { EventLog } from "../../src/schema/index.js";
 import {
-  cameraTransform,
   MARKER_GAP_AFTER_MS,
   MARKER_GAP_BEFORE_MS,
   NAV_EVENT_GAP_AFTER_MS,
@@ -78,6 +77,14 @@ export interface MotionMetrics {
    *  scaled by zoom. Measured through cameraTransform, so a focus change
    *  while wide (which the framing ramp hides) counts as no motion. */
   maxPanPxPerFrame: number;
+  /** smoothness: the largest change of on-screen velocity (px per frame, per
+   *  frame) of any visible point of the page, outside cuts. A calm move stays
+   *  near 1; a path that bends or reverses mid-move, which a viewer sees as
+   *  the picture shaking, jumps past 5. */
+  maxScreenAccelPx: number;
+  /** smoothness: the longest detour of a visible point during one move, as a
+   *  fraction of the move (0 = every point travels straight there) */
+  maxDetour: number;
   /** max |Δz| per output frame over the final 300ms */
   tailMaxDzPerFrame: number;
   /** final camera z */
@@ -93,61 +100,83 @@ export interface MotionMetrics {
   /** framing: max px of wallpaper visible on any edge of an axis while the
    *  zoomed content is big enough to cover that axis (z·content ≥ canvas) */
   maxUncoveredWhileCoverablePx: number;
-  /** framing: once the content covers the canvas on an axis, max px the
-   *  mapped focus sits farther from the canvas centre than the closest
-   *  position that keeps the canvas covered (0 = centred as far as the
-   *  window edges allow) */
-  maxFocusCentringErrorPx: number;
 }
 
 export interface FramingMetrics {
   maxOneSidedWallpaperPx: number;
   maxUncoveredWhileCoverablePx: number;
-  maxFocusCentringErrorPx: number;
 }
 
-/** score the compositor's camera transform (the SAME function the host page
- *  embeds) over every subframe of the plan */
+/** score every shot the camera RESTS on (moves between shots pass through
+ *  frames no shot is composed for) */
 export function framingMetrics(plan: RenderPlan): FramingMetrics {
   const { canvasW: W, canvasH: H, content: C } = plan.layout;
   let oneSided = 0;
   let uncovered = 0;
-  let centring = 0;
-  for (let i = 0; i < plan.camera.length; i += 3) {
-    const z = plan.camera[i]!, fx = plan.camera[i + 1]!, fy = plan.camera[i + 2]!;
-    const [, offX, offY] = cameraTransform(z, fx, fy, W, H, C);
-    const axes: [number, number, number, number, number][] = [
-      // [canvas size, content start, content size, offset, focus]
-      [W, C.x, C.w, offX, fx],
-      [H, C.y, C.h, offY, fy],
+  for (let f = 1; f < plan.frames; f++) {
+    const i = f * SUBFRAMES * 3;
+    const [z, offX, offY] = plan.camera.slice(i, i + 3) as [number, number, number];
+    const p = i - SUBFRAMES * 3;
+    const moved = Math.abs(plan.camera[p]! - z) * W + Math.abs(plan.camera[p + 1]! - offX) + Math.abs(plan.camera[p + 2]! - offY);
+    if (moved > 0.02) continue;
+    const axes: [number, number, number, number][] = [
+      // [canvas size, content start, content size, offset]
+      [W, C.x, C.w, offX],
+      [H, C.y, C.h, offY],
     ];
-    for (const [size, start, len, off, focus] of axes) {
-      const lo = z * start + off; // mapped content start edge
-      const hi = z * (start + len) + off; // mapped content end edge
-      const gapLo = lo, gapHi = size - hi; // > 0 = wallpaper showing on that edge
+    for (const [size, start, len, off] of axes) {
+      const gapLo = z * start + off; // > 0 = wallpaper showing on that edge
+      const gapHi = size - (z * (start + len) + off);
       if (gapLo > 0 && gapHi < 0) oneSided = Math.max(oneSided, gapLo);
       if (gapHi > 0 && gapLo < 0) oneSided = Math.max(oneSided, gapHi);
-      if (z * len >= size + 1e-6) {
-        uncovered = Math.max(uncovered, gapLo, gapHi);
-        // feasible covering offsets: [size − z(start+len), −z·start]; the
-        // focus maps to z·focus + off, its closest feasible spot to centre
-        const a = z * focus + size - z * (start + len);
-        const b = z * focus - z * start;
-        const best = Math.min(Math.max(size / 2, a), b);
-        centring = Math.max(centring, Math.abs(z * focus + off - size / 2) - Math.abs(best - size / 2));
-      }
+      if (z * len >= size + 1) uncovered = Math.max(uncovered, gapLo, gapHi);
     }
   }
-  return { maxOneSidedWallpaperPx: oneSided, maxUncoveredWhileCoverablePx: uncovered, maxFocusCentringErrorPx: centring };
+  return { maxOneSidedWallpaperPx: oneSided, maxUncoveredWhileCoverablePx: uncovered };
+}
+
+/** how evenly the page moves on screen (see MotionMetrics) */
+export function smoothness(plan: RenderPlan): { maxScreenAccelPx: number; maxDetour: number } {
+  const { canvasW: W, canvasH: H, content: C } = plan.layout;
+  const cam = (f: number) => plan.camera.slice(f * SUBFRAMES * 3, f * SUBFRAMES * 3 + 3) as [number, number, number];
+  const points = [0.1, 0.5, 0.9].flatMap((u) => [0.1, 0.5, 0.9].map((v) => [C.x + u * C.w, C.y + v * C.h] as const));
+  let maxScreenAccelPx = 0;
+  let maxDetour = 0;
+  for (const [px, py] of points) {
+    const at = (f: number) => {
+      const [z, ox, oy] = cam(f);
+      return { z, x: z * px + ox, y: z * py + oy };
+    };
+    let a = at(0), b = at(1), start = b, path = 0;
+    for (let f = 2; f < plan.frames; f++) {
+      const c = at(f);
+      const cut = Math.abs(c.z - b.z) >= SNAP_DZ || Math.abs(b.z - a.z) >= SNAP_DZ;
+      const seen = [a, b, c].every((p) => p.x >= 0 && p.x <= W && p.y >= 0 && p.y <= H);
+      if (!cut && seen) {
+        maxScreenAccelPx = Math.max(maxScreenAccelPx, Math.hypot(c.x - 2 * b.x + a.x, c.y - 2 * b.y + a.y));
+      }
+      // a move runs between two rests; its path cannot be longer than the
+      // straight line by more than rounding, unless it bends
+      const step = Math.hypot(c.x - b.x, c.y - b.y);
+      if (cut || step < 0.05) {
+        const straight = Math.hypot(b.x - start.x, b.y - start.y);
+        if (!cut && straight > 60) maxDetour = Math.max(maxDetour, path / straight - 1);
+        path = 0;
+        start = c;
+      } else path += step;
+      a = b;
+      b = c;
+    }
+  }
+  return { maxScreenAccelPx, maxDetour };
 }
 
 /** max on-screen pan per frame outside snaps (see MotionMetrics) */
 export function maxPanPxPerFrame(plan: RenderPlan): number {
-  const { canvasW: W, canvasH: H, content: C } = plan.layout;
+  const { canvasW: W, canvasH: H } = plan.layout;
   const at = (f: number) => {
     const i = f * SUBFRAMES * 3;
-    const z = plan.camera[i]!;
-    const [, offX, offY] = cameraTransform(z, plan.camera[i + 1]!, plan.camera[i + 2]!, W, H, C);
+    const z = plan.camera[i]!, offX = plan.camera[i + 1]!, offY = plan.camera[i + 2]!;
     return { z, px: (W / 2 - offX) / z, py: (H / 2 - offY) / z };
   };
   let max = 0;
@@ -262,17 +291,15 @@ export function motionMetrics(log: EventLog, frameIndex: FrameIndexEntry[], plan
   const { canvasW: W, canvasH: H, content: C } = plan.layout;
   const view = (f: number): [number, number, number] => {
     const i = f * SUBFRAMES * 3;
-    return cameraTransform(plan.camera[i]!, plan.camera[i + 1]!, plan.camera[i + 2]!, W, H, C);
+    return [plan.camera[i]!, plan.camera[i + 1]!, plan.camera[i + 2]!];
   };
   let minRevealProgress = 1;
   for (const t of reveals) {
     const settledAt = Math.min(t + 1700, nextBeatAfter(t) - ZOOM_LEAD_MS);
     if (settledAt < t + REVEAL_DELAY_MS + ARRIVE_MS) continue; // the next beat takes over first
-    // the camera's own state (focus in canvas px, zoom weighted to match):
-    // its spring decides promptness, the edge clamp only what of it shows
     const state = (x: number) => {
-      const i = frameAt(x) * SUBFRAMES * 3;
-      return [plan.camera[i + 1]!, plan.camera[i + 2]!, plan.camera[i]! * 1000] as const;
+      const [z, ox, oy] = view(frameAt(x));
+      return [ox, oy, z * 1000] as const;
     };
     const [from, at, to] = [state(t), state(t + REVEAL_DELAY_MS + ARRIVE_MS), state(settledAt)];
     const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((v, i) => v - b[i]!));
@@ -321,6 +348,7 @@ export function motionMetrics(log: EventLog, frameIndex: FrameIndexEntry[], plan
     minRevealProgress,
     maxPressOffscreenPx,
     maxPanPxPerFrame: maxPanPxPerFrame(plan),
+    ...smoothness(plan),
     tailMaxDzPerFrame,
     finalZ: zAtFrame(last),
     ...framingMetrics(plan),

@@ -426,7 +426,7 @@ export async function renderTake(opts: RenderOptions): Promise<RenderResult> {
       ? { kind: "image", base: "#101010", blobs: [], light: true, vignette: 0.16 }
       : bgSpec,
   });
-  const plan = addTitles(footage, log, diagnostics.boundaries.filter((b) => b.snap).map((b) => b.in));
+  const plan = addTitles(footage, log, diagnostics.boundaries.filter((b) => b.source === "scene-reload").map((b) => b.in));
   const durationMs = (plan.frames * 1000) / plan.fps;
 
   diagnostics.durationMs = durationMs; // the whole video, cards included

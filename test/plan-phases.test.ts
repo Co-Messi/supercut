@@ -122,13 +122,13 @@ describe("phase 2: beats and punches", () => {
     // establishing shots at the take head and at the navigation, plus one punch
     expect(segments.filter((s) => s.z === 1).map((s) => s.start)).toEqual([0, 6100]);
     expect(segments.filter((s) => s.z > 1)).toHaveLength(1);
-    expect(beats[2]).toMatchObject({ target: "interaction", z: expect.any(Number), start: 3250, end: 5200 });
+    expect(beats[2]).toMatchObject({ target: "interaction", z: expect.any(Number), start: 3100, end: 5200 });
   });
 
   it("a beat that names its result region frames it as the target", () => {
     const log = makeLog([scene(0, "a"), click(3000, { focus_bbox: [400, 300, 1100, 500] })]);
     const { beats } = planPunches(log, layout, []);
-    expect(beats[0]).toMatchObject({ target: "result", framed: true, start: 2250, end: 5400 });
+    expect(beats[0]).toMatchObject({ target: "result", framed: true, start: 2100, end: 5400 });
   });
 });
 

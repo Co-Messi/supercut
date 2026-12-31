@@ -146,8 +146,9 @@ describe("inventory crawler on the fixture app", () => {
     // probing every match cost one CDP round trip per row for each of the six
     // inventoried rows: about 12,000 extra round trips, over 15x the 20-row
     // crawl (40.7s against about 1s locally). Bounded relative to the 20-row
-    // crawl on the same machine, so a slow runner does not fail it.
-    expect(big.ms).toBeLessThan(small.ms * 4 + 2_000);
+    // crawl on the same machine, at half the regression's cost: a busy CI
+    // runner measured 4.1x plus 2s with the fix in place.
+    expect(big.ms).toBeLessThan(small.ms * 7 + 2_000);
   }, 180_000);
 
   it("never requests a link whose label or path is destructive (a GET to /logout signs the user out)", async () => {

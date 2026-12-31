@@ -180,7 +180,8 @@ describe("rendered pixels", () => {
     // new page B (darker) paints at the logged commit time, gapless
     const log = makeLog([
       { t: 0, type: "scene", name: "s1", priority: 1 },
-      { t: 1400, type: "hover", bbox: [900, 520, 120, 40], selector: "#a" },
+      // late enough after the page opens for the punch to arrive (ESTABLISH + ARRIVE)
+      { t: 1500, type: "hover", bbox: [900, 520, 120, 40], selector: "#a" },
       { t: 2150, type: "click", bbox: [900, 520, 120, 40], selector: "#a", point: [960, 540] },
       { t: 2200, type: "navigation" },
       { t: 0, type: "cursor_path", points: [[0, 100, 1000]] },

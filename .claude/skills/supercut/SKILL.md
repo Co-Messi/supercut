@@ -130,7 +130,7 @@ Tips for a good take:
 
 - The app is filmed at 1280x720 CSS pixels, a laptop-sized window, so check your selectors and layout at that width.
 - Make every action change something visible, and give a scene a second change (another item, another value). A scene that only points at something says nothing.
-- When a result appears away from its control, name it in `focus_selector`: the camera shows the press, then moves to the result. A result below the fold is scrolled into view.
+- When a result appears away from its control, name it in `focus_selector`: the camera frames both when they fit, and otherwise shows the press, then the result. A result below the fold is scrolled into view.
 
 - Use `focus_selector` on the action that produces the payoff, so the camera holds on the result and not on the button.
 - Give typing 1500 to 2500 ms and clicks 1000 to 1600 ms. Longer is slower and calmer.

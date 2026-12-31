@@ -97,7 +97,7 @@ Each stage hands off a plain JSON artifact, so you can stop at any point, hand-e
 
 - **Real footage only.** It drives your actual app in a real browser. Nothing is faked or re-created.
 - **It understands the product.** It reads your routes and source and crawls the DOM, so it films the moments that sell the product (type a query, frame the result) instead of parking on the landing page.
-- **It frames the payoff.** The camera shows the click, then moves to what it changed.
+- **It frames the payoff.** The camera moves in on the click and what it changed, in one calm move.
 - **It says what you are looking at.** An opening line, a caption as each scene opens, and a closing card with your name. Text sits around the app window, never on top of it, and `--no-titles` turns it off.
 - **An open contract.** The recorder writes a documented event log, and any recorder can feed the renderer.
 

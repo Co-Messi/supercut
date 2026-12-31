@@ -50,7 +50,7 @@ describe("plan summary", () => {
     });
     expect(report.boundaries).toEqual([{ source: "navigation", at: 4000, cut: true, wideBy: 4000, newPageAt: 4000 }]);
     expect(report.beats).toEqual([
-      { t: 2000, type: "click", selector: "#c2000", target: "interaction", framed: true, zoom: 1.42, shot: [1250, 3200] },
+      { t: 2000, type: "click", selector: "#c2000", target: "interaction", framed: true, zoom: 1.42, shot: [1100, 3200] },
     ]);
     expect(report.source).toEqual({ frames: 400, avgFps: 58.8, navigationLogged: true, failedScenes: [] });
     expect(report.video.overLimit).toBe(false);

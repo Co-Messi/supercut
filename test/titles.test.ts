@@ -52,7 +52,7 @@ describe("cards", () => {
     expect(plan.sourceByFrame).toHaveLength(plan.frames);
     expect(plan.blend).toHaveLength(plan.frames * 2);
     expect(plan.cursor).toHaveLength(plan.frames * 3);
-    expect(plan.window).toHaveLength(plan.frames * 2);
+    expect(plan.window).toHaveLength(plan.frames * 3);
     expect(plan.camera).toHaveLength(plan.frames * SUBFRAMES * 3);
     expect([...plan.camera, ...plan.window].every(Number.isFinite)).toBe(true);
   });
@@ -68,11 +68,12 @@ describe("cards", () => {
 
   it("the window is gone while a card is read, and fully there for the footage", () => {
     const { plan, footage } = titled(twoScenes(cards));
-    const alpha = (f: number) => plan.window[f * 2]!;
+    const alpha = (f: number) => plan.window[f * 3]!;
     expect(alpha(0)).toBe(0);
     expect(alpha(plan.footageStart - 40)).toBe(0);
     expect(alpha(plan.footageStart + 60)).toBe(1);
-    expect(plan.window[(plan.footageStart + 60) * 2 + 1]).toBeCloseTo(1, 5);
+    expect(plan.window[(plan.footageStart + 80) * 3 + 1]).toBeCloseTo(1, 5);
+    expect(plan.window[(plan.footageStart + 80) * 3 + 2]).toBeCloseTo(0, 5);
     expect(alpha(plan.footageStart + footage)).toBeLessThan(0.02);
     expect(alpha(plan.frames - 1)).toBe(0);
   });
@@ -81,7 +82,7 @@ describe("cards", () => {
     const { plan } = titled(twoScenes(cards));
     for (const o of plan.overlays) {
       if (o.kind === "caption") continue;
-      for (let f = o.start; f < o.end; f++) expect(plan.window[f * 2]!, `${o.kind} at frame ${f}`).toBeLessThan(0.01);
+      for (let f = o.start; f < o.end; f++) expect(plan.window[f * 3]!, `${o.kind} at frame ${f}`).toBeLessThan(0.01);
     }
   });
 

@@ -44,18 +44,22 @@ describe("compositor sharpness settings", () => {
   it("draws the cursor and the shadow at mid-shutter, where the blurred content is centred", () => {
     // the content is the average over the shutter; an end-of-shutter cursor
     // leads its target by half a shutter during every fast zoom
-    const cursorBlock = HOST_PAGE.slice(HOST_PAGE.indexOf("// 3) cursor"), HOST_PAGE.indexOf("// 4) picture fade"));
-    expect(cursorBlock).toContain("camAt(0.5)");
-    expect(cursorBlock).not.toMatch(/SUB - 1/);
+    const start = HOST_PAGE.indexOf("if (winA > 0.002) {");
+    const windowBlock = HOST_PAGE.slice(start, HOST_PAGE.indexOf("// 4) cards and captions"));
+    expect(start).toBeGreaterThan(0);
+    // one mid-shutter camera serves the shadow, the edge and the cursor
+    expect(windowBlock.match(/camAt\(/g)).toEqual(["camAt("]);
+    expect(windowBlock).toContain("const [z, offX, offY] = camAt(0.5);");
+    expect(windowBlock).toContain("drawCursor(lctx");
+    expect(windowBlock).not.toMatch(/SUB - 1/);
   });
 
-  it("frames the camera with the plan's cameraTransform, no inline copy of an older formula", () => {
-    expect(HOST_PAGE).toContain("function cameraTransform");
-    expect(HOST_PAGE).toContain("cameraTransform(z, fx, fy, W, H, C)");
+  it("draws the plan's camera as given: framing is decided once per shot, never corrected per frame", () => {
+    expect(HOST_PAGE).not.toContain("cameraTransform");
+    expect(HOST_PAGE).toContain("return [z, offX, offY]");
     expect(HOST_PAGE).not.toMatch(/1 - 1 \/ z/);
     // the embedded source must be self-contained page JS (no TS, no bundler helpers)
-    const src = cameraTransform.toString();
-    expect(src).not.toMatch(/__name|: number|import/);
+    expect(HOST_PAGE).not.toMatch(/__name|: number\b/);
   });
 });
 

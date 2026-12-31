@@ -17,8 +17,9 @@ A new look for the videos, and fixes for the 2026-10-09 adversarial review.
 ### Changed
 
 - Apps are filmed at 1280x720 CSS pixels instead of 1920x1080, at the same 3840x2160 frame size, so interfaces are 1.5 times larger in the video. Takes recorded before this still render.
-- The camera shows the press, then moves to its result when the two do not fit one shot. Results that fill the page get a push in instead of no shot at all, and a result below the fold is scrolled into view.
-- Videos open on the background instead of black, the window fades in, and a page change settles instead of jumping. The cursor is larger, and the vignette no longer greys the app.
+- A press and its result are framed together when they fit; when they do not, the camera shows the press, then moves to the result. Results that fill the page get a push in instead of no shot at all, and a result below the fold is scrolled into view.
+- The camera no longer shakes. It eases in a straight line from one finished shot to the next; before, the window's edges were corrected on every frame of a move, which bent the path back and forth. It starts as softly as it stops, and beats that fit one shot share it, so a scene has one zoom instead of several small ones.
+- Videos open on the background instead of black. The window swings up in perspective, changes over between scenes, and has a deeper shadow and a lit edge. The background is out of focus and drifts slowly, the opening line lights up word by word, and text comes into focus as it fades in. The cursor is larger, and the vignette no longer greys the app.
 - The render report is named after the video (`final.report.json` beside `final.mp4`), so two renders into one folder keep both. It was always `render-report.json`.
 - The bundled demo films a dashboard whose controls change the picture.
 - One destructive-control policy (`src/security/destructive.ts`) for `generate` and the agent skill, widened to money and irreversible verbs (Buy, Sell, Subscribe, Upgrade, Payment, Transfer, Send money, Order now, Checkout, Refund, Charge, Merge, Deploy, Publish, Approve, Restart, Discard, Clear all, Empty trash, Purge, Drop, Log out, Sign out, Leave team, Ban, Uninstall, Disconnect, Cancel order and more). View-only controls such as "Clear filters" and "Reset view" stay filmable.

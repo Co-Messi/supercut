@@ -26,7 +26,8 @@ export interface TextOverlay {
 
 export interface TitledPlan extends RenderPlan {
   overlays: TextOverlay[];
-  /** flattened [alpha, scale] of the app window per output frame */
+  /** flattened [alpha, scale, tilt] of the app window per output frame; tilt
+   *  is the angle in radians its top edge leans away from the viewer */
   window: number[];
   /** output frame showing the first footage frame (the opening card's length) */
   footageStart: number;
@@ -35,12 +36,17 @@ export interface TitledPlan extends RenderPlan {
 const HOOK_FADE_MS = 350;
 /** the window appears over this long, once the hook has left: the two never
  *  share the screen, or the text would sit on top of the app */
-const WINDOW_IN_MS = 600;
+const WINDOW_IN_MS = 1_100;
 const WINDOW_OUT_MS = 550;
-/** a page cut lands slightly small and settles, so it reads as an edit */
-const CUT_SETTLE_MS = 420;
-const CUT_SCALE = 0.985;
-const ENTER_SCALE = 0.94;
+/** between two scenes the window leaves and the next one arrives */
+const TURN_OUT_MS = 280;
+const TURN_IN_MS = 750;
+/** the window's pose before it arrives: smaller and leaning back */
+const ENTER = { scale: 0.86, tilt: 0.42 };
+const TURN = { scale: 0.95, tilt: 0.16 };
+/** an arriving window is opaque after this share of its move, so what the
+ *  viewer watches is the motion, not a dissolve */
+const OPAQUE_BY = 0.28;
 const CAPTION_IN_MS = 260;
 const CAPTION_OUT_MS = 220;
 /** the camera is moving in once it is past this zoom */
@@ -48,12 +54,15 @@ const CAPTION_CLEAR_Z = 1.012;
 /** a caption on screen for less than this cannot be read: leave it out */
 const CAPTION_MIN_MS = 1_000;
 
-const easeOut = (x: number): number => 1 - (1 - x) ** 3;
+/** fast start, long settle */
+const easeOut = (x: number): number => 1 - (1 - x) ** 4;
 const smooth = (x: number): number => x * x * (3 - 2 * x);
 
 /**
- * Add cards and captions to a footage plan. `cuts` are the footage times (ms)
- * where the picture changes page.
+ * Add cards, captions and scene transitions to a footage plan. `cuts` are the
+ * footage times (ms) where a new scene's page appears. A page change inside a
+ * scene (a followed link) stays a plain cut: the camera may be close in, and
+ * the click already explains it.
  */
 export function addTitles(plan: RenderPlan, log: EventLog, cuts: number[]): TitledPlan {
   const fr = (ms: number): number => Math.round((ms / 1000) * plan.fps);
@@ -90,8 +99,8 @@ export function addTitles(plan: RenderPlan, log: EventLog, cuts: number[]): Titl
     const limit = Math.min(footage, Number.isFinite(nextT) ? fr(nextT) : footage);
     let to = from;
     while (to < limit && zAt(to) <= CAPTION_CLEAR_Z) to++;
-    // the first one arrives with the window, not before it
-    const shown = from + (i === 0 ? fr(WINDOW_IN_MS * 0.5) : 0);
+    // it arrives with the window, not before it
+    const shown = from + fr((i === 0 ? WINDOW_IN_MS : TURN_IN_MS) * 0.4);
     if (to - shown < fr(CAPTION_MIN_MS)) return;
     overlays.push({
       kind: "caption", text: s.caption,
@@ -100,28 +109,35 @@ export function addTitles(plan: RenderPlan, log: EventLog, cuts: number[]): Titl
     });
   });
 
-  // the window: rises out of the stage as the hook leaves, settles after a
-  // cut, sinks back for the end card
+  // the window: swings up out of the stage as the hook leaves, changes over
+  // between scenes, sinks back for the end card
   const inFrames = fr(WINDOW_IN_MS);
   const inStart = intro;
   const outFrames = fr(WINDOW_OUT_MS);
   const outStart = intro + footage - outFrames;
   const cutFrames = cuts.map((c) => intro + Math.ceil((c / 1000) * plan.fps));
-  const settle = fr(CUT_SETTLE_MS);
+  const turnOut = fr(TURN_OUT_MS);
+  const turnIn = fr(TURN_IN_MS);
+  const clamp = (x: number): number => Math.max(0, Math.min(1, x));
+  /** [alpha, scale, tilt] at progress p of an arrival from `pose` */
+  const arrive = (p: number, pose: { scale: number; tilt: number }): [number, number, number] => {
+    const k = easeOut(p);
+    return [smooth(clamp(p / OPAQUE_BY)), pose.scale + (1 - pose.scale) * k, pose.tilt * (1 - k)];
+  };
+  /** the same for a departure: it leans the other way and gathers speed */
+  const leave = (p: number, pose: { scale: number; tilt: number }): [number, number, number] => {
+    const k = p * p;
+    return [1 - smooth(p), 1 - (1 - pose.scale) * k, -pose.tilt * 0.6 * k];
+  };
   const window: number[] = [];
   for (let f = 0; f < frames; f++) {
-    const inP = Math.max(0, Math.min(1, (f - inStart + 1) / inFrames));
-    let alpha = smooth(inP);
-    let scale = ENTER_SCALE + (1 - ENTER_SCALE) * easeOut(inP);
-    if (name && f >= outStart) {
-      const p = Math.min(1, (f - outStart + 1) / outFrames);
-      alpha *= 1 - smooth(p);
-      scale *= 1 - (1 - ENTER_SCALE) * smooth(p);
-    }
+    let state: [number, number, number] = f < inStart ? [0, ENTER.scale, ENTER.tilt] : arrive(clamp((f - inStart + 1) / inFrames), ENTER);
     for (const c of cutFrames) {
-      if (f >= c && f < c + settle) scale *= CUT_SCALE + (1 - CUT_SCALE) * easeOut((f - c + 1) / settle);
+      if (f >= c - turnOut && f < c) state = leave((f - (c - turnOut) + 1) / turnOut, TURN);
+      else if (f >= c && f < c + turnIn) state = arrive((f - c + 1) / turnIn, TURN);
     }
-    window.push(alpha, scale);
+    if (name && f >= outStart) state = leave(clamp((f - outStart + 1) / outFrames), TURN);
+    window.push(...state);
   }
 
   if (name) {

@@ -14,7 +14,7 @@
  */
 /** configured encoder bitrate, exported so the orchestrator can verify the
  *  DELIVERED bitrate against it after the mux */
-import { cameraTransform, RESULT_ZOOM_MAX } from "./plan.js";
+import { RESULT_ZOOM_MAX } from "./plan.js";
 import { balanceLines } from "./titles.js";
 
 export const ENCODER_BITRATE = 16_000_000;
@@ -64,7 +64,6 @@ export const HOST_PAGE = `<!doctype html>
 <script type="module">
 const log = (m) => console.log("[render] " + m);
 ${blurPassCount.toString()}
-${cameraTransform.toString()}
 ${balanceLines.toString()}
 
 async function main() {
@@ -125,16 +124,101 @@ async function main() {
     c.imageSmoothingQuality = "high";
   }
 
+  // a wallpaper is a stage, not a picture: out of focus and a little darker,
+  // so the window in front of it holds the eye. Prepared once, with room to
+  // drift, and with fine grain so the soft gradients do not band in H.264.
+  let stage = null;
+  if (bgImage) {
+    const over = 1.14;
+    stage = new OffscreenCanvas(Math.round(W * over), Math.round(H * over));
+    const sctx = stage.getContext("2d");
+    const s = Math.max(stage.width / bgImage.width, stage.height / bgImage.height) * 1.08; // blur eats the rim
+    const dw = bgImage.width * s, dh = bgImage.height * s;
+    sctx.imageSmoothingQuality = "high";
+    sctx.filter = "blur(30px) saturate(1.12) brightness(0.8)";
+    sctx.drawImage(bgImage, (stage.width - dw) / 2, (stage.height - dh) / 2, dw, dh);
+    sctx.filter = "none";
+    const px = sctx.getImageData(0, 0, stage.width, stage.height);
+    let seed = 1;
+    for (let i = 0; i < px.data.length; i += 4) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const n = (seed >>> 24) / 255 * 5 - 2.5;
+      px.data[i] += n; px.data[i + 1] += n; px.data[i + 2] += n;
+    }
+    sctx.putImageData(px, 0, 0);
+  }
+
+  // --- tilt: the finished window layer turned in perspective (WebGL, since a
+  //     2D canvas has no perspective). Without WebGL the window stays flat. ---
+  const layer = new OffscreenCanvas(W, H);
+  const lctx = layer.getContext("2d");
+  lctx.imageSmoothingEnabled = true;
+  lctx.imageSmoothingQuality = "high";
+  let tilted = null;
+  if (win.some((v, i) => i % 3 === 2 && v !== 0)) {
+    const glc = new OffscreenCanvas(W, H);
+    const gl = glc.getContext("webgl2", { antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
+    if (gl) {
+      const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+      const prog = gl.createProgram();
+      gl.attachShader(prog, shader(gl.VERTEX_SHADER, [
+        "#version 300 es",
+        "in vec2 p; uniform float a; uniform float r; out vec2 uv;",
+        // the plane turns about its horizontal middle; w carries the depth, so
+        // the texture is perspective-correct
+        "void main() { uv = p * 0.5 + 0.5; float d = 1.0 + p.y * sin(a) * r;",
+        "  gl_Position = vec4(p.x, p.y * cos(a), 0.0, d); }",
+      ].join("\\n")));
+      gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, [
+        "#version 300 es",
+        "precision highp float; in vec2 uv; uniform sampler2D t; out vec4 c;",
+        "void main() { c = texture(t, uv); }",
+      ].join("\\n")));
+      gl.linkProgram(prog);
+      if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        gl.useProgram(prog);
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(prog, "p");
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+        if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.uniform1f(gl.getUniformLocation(prog, "r"), 0.42); // half height over viewing distance
+        const angle = gl.getUniformLocation(prog, "a");
+        tilted = (source, a) => {
+          gl.viewport(0, 0, W, H);
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.uniform1f(angle, a);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          return glc;
+        };
+      }
+    }
+    if (!tilted) log("no WebGL2: the window enters without its tilt");
+  }
+
   function drawStage(f) {
     ctx.globalAlpha = 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = background.base;
     ctx.fillRect(0, 0, W, H);
-    if (bgImage) {
-      // cover-fit the user's wallpaper
-      const s = Math.max(W / bgImage.width, H / bgImage.height);
-      const dw = bgImage.width * s, dh = bgImage.height * s;
-      ctx.drawImage(bgImage, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    if (stage) {
+      // one slow drift over the whole video keeps the stage alive
+      const t = f / fps;
+      const s = 0.955 + 0.045 * Math.min(1, f / Math.max(1, frames - 1));
+      const dw = stage.width * s, dh = stage.height * s;
+      const roomX = (dw - W) / 2, roomY = (dh - H) / 2;
+      ctx.drawImage(stage, -roomX + roomX * 0.8 * Math.sin(t * 0.19), -roomY + roomY * 0.8 * Math.cos(t * 0.15), dw, dh);
     } else {
       // procedural mesh: large soft color clouds with very slow drift
       // (the OpenAI-launch-video look, generated, no asset, no license)
@@ -206,6 +290,29 @@ async function main() {
     ctx.fillStyle = color;
     b.lines.forEach((l, i) => ctx.fillText(l, W / 2, y + (i + 0.5) * b.size * b.st.lead));
   }
+  // the opening line is readable from the first frame, then lights up word by
+  // word at reading pace
+  function drawLitBlock(b, y, color, t) {
+    setType(ctx, b.st, b.size);
+    ctx.fillStyle = color;
+    ctx.textAlign = "left";
+    const words = b.lines.map((l) => l.split(" "));
+    const step = Math.min(0.14, 1.1 / words.flat().length);
+    const alpha = ctx.globalAlpha;
+    let n = 0;
+    words.forEach((line, i) => {
+      let x = W / 2 - ctx.measureText(b.lines[i]).width / 2;
+      const gap = ctx.measureText(" ").width;
+      for (const w of line) {
+        const p = Math.max(0, Math.min(1, (t - 0.15 - n++ * step) / 0.45));
+        ctx.globalAlpha = alpha * (0.34 + 0.66 * p * p * (3 - 2 * p));
+        ctx.fillText(w, x, y + (i + 0.5) * b.size * b.st.lead);
+        x += ctx.measureText(w).width + gap;
+      }
+    });
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = "center";
+  }
   function drawOverlays(f) {
     overlays.forEach((o, i) => {
       if (f < o.start || f >= o.end) return;
@@ -227,13 +334,18 @@ async function main() {
       if (o.kind !== "caption") {
         // a card is read against the whole stage, whose brightness varies
         // under the lines: even it out towards the ink's opposite
-        ctx.fillStyle = t.dark ? "rgba(255,255,255,0.34)" : "rgba(6,8,30,0.40)";
+        ctx.fillStyle = t.dark ? "rgba(255,255,255,0.30)" : "rgba(4,6,24,0.30)";
         ctx.fillRect(-W, -H, 3 * W, 3 * H);
       }
       if (!t.dark) { ctx.shadowColor = "rgba(0,0,20,0.28)"; ctx.shadowBlur = 36; }
-      drawBlock(t.main, t.top, ink);
+      // text comes into focus as it fades, instead of only fading
+      if (a < 0.995) ctx.filter = "blur(" + ((1 - a) * (o.kind === "caption" ? 8 : 18)).toFixed(2) + "px)";
+      if (o.kind === "hook") drawLitBlock(t.main, t.top, ink, (f - o.start) / fps);
+      else drawBlock(t.main, t.top, ink);
       if (t.sub) {
-        ctx.globalAlpha = a * 0.82;
+        const late = smooth((f - o.start) / fps / 0.6 - 0.45);
+        ctx.filter = late < 0.995 ? "blur(" + ((1 - late) * 12).toFixed(2) + "px)" : "none";
+        ctx.globalAlpha = a * late * 0.82;
         drawBlock(t.sub, t.top + blockH(t.main) + t.gap, ink);
       }
       ctx.restore();
@@ -387,9 +499,9 @@ async function main() {
       const a = (f * SUB + i0) * 3;
       const b = (f * SUB + Math.min(i0 + 1, SUB - 1)) * 3;
       const z = camera[a] + (camera[b] - camera[a]) * k;
-      const fx = camera[a + 1] + (camera[b + 1] - camera[a + 1]) * k;
-      const fy = camera[a + 2] + (camera[b + 2] - camera[a + 2]) * k;
-      return cameraTransform(z, fx, fy, W, H, C);
+      const offX = camera[a + 1] + (camera[b + 1] - camera[a + 1]) * k;
+      const offY = camera[a + 2] + (camera[b + 2] - camera[a + 2]) * k;
+      return [z, offX, offY];
     };
 
     // adaptive blur: pass count scales with the LARGEST corner displacement
@@ -421,8 +533,8 @@ async function main() {
     }
 
     // 2) final composite: stage, titles, then the averaged content layer.
-    //    The window can be part-faded and slightly small (entering, leaving,
-    //    settling after a cut); its shadow and cursor go with it.
+    //    The window can be part-faded, small and tilted (entering, leaving,
+    //    changing scene).
     drawStage(f);
     // vignette pulls the eye to the window and fades out as the camera zooms
     // in. It darkens the stage only: over the window it would grey a white app.
@@ -435,47 +547,53 @@ async function main() {
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, W, H);
     }
-    const winA = win[f * 2], winS = win[f * 2 + 1];
-    const place = (x, y) => [winS * (x - W / 2) + W / 2, winS * (y - H / 2) + H / 2];
-    // window shadow: drawn ONCE per frame at mid-shutter, it is already a
-    // 72px blur, so motion-blurring it is invisible, but stacking copies of
-    // it creates concentric banding.
-    {
+    const winA = win[f * 3], winS = win[f * 3 + 1], winT = win[f * 3 + 2];
+    if (winA > 0.002) {
       const [z, offX, offY] = camAt(0.5);
-      const [sx, sy] = place(offX, offY);
-      ctx.globalAlpha = winA;
-      ctx.setTransform(z * winS, 0, 0, z * winS, sx, sy);
-      ctx.shadowColor = background.light ? "rgba(0,0,0,0.30)" : "rgba(0,0,0,0.55)";
-      ctx.shadowBlur = 72;
-      ctx.shadowOffsetY = 30;
-      roundedPath(ctx, C.x, C.y, C.w, C.h, layout.cornerRadius);
-      ctx.fillStyle = "#000";
-      ctx.fill();
-      ctx.shadowColor = "transparent";
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-    }
-    {
-      const [ax, ay] = place(0, 0);
-      ctx.drawImage(accumCanvas, ax, ay, W * winS, H * winS);
-      ctx.globalAlpha = 1;
-    }
-    // 3) cursor: drawn SHARP on the final composite (dark pixels vanish in the
-    //    additive blur layer). It still tracks the camera, at mid-shutter like
-    //    the shadow: the content is the shutter average, so an end-of-shutter
-    //    cursor would lead its target by half a shutter during a fast zoom.
-    {
-      const [z, offX, offY] = camAt(0.5);
-      const [px, py] = place(z * cur[0] + offX, z * cur[1] + offY);
-      ctx.save();
-      ctx.globalAlpha = winA;
-      ctx.translate(px, py);
+      // the window layer: shadow, footage, edge and cursor as one object, so it
+      // fades, scales and tilts as one
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.clearRect(0, 0, W, H);
+      // shadows: drawn ONCE per frame at mid-shutter. They are already soft,
+      // so motion-blurring them is invisible, but stacking copies creates
+      // concentric banding. A wide one for height, a tight one for contact.
+      lctx.setTransform(z, 0, 0, z, offX, offY);
+      roundedPath(lctx, C.x, C.y, C.w, C.h, layout.cornerRadius);
+      lctx.fillStyle = "#000";
+      for (const [blur, y, a] of background.light ? [[120, 56, 0.34], [26, 8, 0.16]] : [[120, 56, 0.62], [26, 8, 0.34]]) {
+        lctx.shadowColor = "rgba(0,0,0," + a + ")";
+        lctx.shadowBlur = blur;
+        lctx.shadowOffsetY = y;
+        lctx.fill();
+      }
+      lctx.shadowColor = "transparent";
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.drawImage(accumCanvas, 0, 0);
+      // a hairline of light on the window's edge, brightest at the top
+      lctx.setTransform(z, 0, 0, z, offX, offY);
+      const rim = lctx.createLinearGradient(0, C.y, 0, C.y + C.h);
+      rim.addColorStop(0, "rgba(255,255,255,0.42)");
+      rim.addColorStop(0.25, "rgba(255,255,255,0.14)");
+      rim.addColorStop(1, "rgba(255,255,255,0.08)");
+      lctx.strokeStyle = rim;
+      lctx.lineWidth = 1.5 / z;
+      lctx.stroke();
+      // 3) cursor: drawn SHARP on the final composite (dark pixels vanish in the
+      //    additive blur layer). It still tracks the camera, at mid-shutter like
+      //    the shadow: the content is the shutter average, so an end-of-shutter
+      //    cursor would lead its target by half a shutter during a fast zoom.
+      lctx.setTransform(1, 0, 0, 1, z * cur[0] + offX, z * cur[1] + offY);
       // damped scale (sqrt z): full proportional growth distracts, but a
       // fixed-size cursor detaches from the content; sqrt keeps it cohesive
       // while barely growing (~1.2x at max zoom)
       const cs = Math.sqrt(z);
-      ctx.scale(cs, cs);
-      drawCursor(ctx, 0, 0, cur[2]);
-      ctx.restore();
+      lctx.scale(cs, cs);
+      drawCursor(lctx, 0, 0, cur[2]);
+
+      const source = tilted && Math.abs(winT) > 1e-4 ? tilted(layer, winT) : layer;
+      ctx.globalAlpha = winA;
+      ctx.drawImage(source, (W - W * winS) / 2, (H - H * winS) / 2, W * winS, H * winS);
+      ctx.globalAlpha = 1;
     }
 
     // 4) cards and captions: on the stage, never over the window

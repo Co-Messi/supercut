@@ -23,6 +23,9 @@ describe("release workflow", () => {
   it("publishes with trusted publishing, not a stored npm token", () => {
     expect(release).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN/);
     expect(release).toMatch(/id-token: write/);
+    // setup-node writes a placeholder token when given a registry, and npm
+    // prefers any token over trusted publishing
+    expect(release).not.toMatch(/^\s+registry-url:/m);
     // npm's docs: trusted publishing needs npm CLI 11.5.1+ and Node 22.14.0+
     const npm = /npm@(\d+)\.(\d+)\.(\d+) publish/.exec(release);
     expect(npm, "the publish step pins an npm version").not.toBeNull();

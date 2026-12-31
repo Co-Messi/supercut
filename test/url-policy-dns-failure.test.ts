@@ -17,6 +17,7 @@ vi.mock("node:dns/promises", () => ({
       throw Object.assign(new Error("getaddrinfo ENOTFOUND nxdomain.example"), { code: "ENOTFOUND" });
     }
     if (hostname === "public.example") return [{ address: "93.184.216.34", family: 4 }];
+    if (hostname === "mixed.example") return [{ address: "93.184.216.34", family: 4 }, { address: "192.168.1.1", family: 4 }];
     if (hostname === "private.example") return [{ address: "127.0.0.1", family: 4 }];
     throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: "ENOTFOUND" });
   }),
@@ -58,5 +59,9 @@ describe("default resolvers under DNS failure (guard engaged = fail closed)", ()
   it("the advisory urlResolvesPrivate stays lenient (hints must never throw or deny)", async () => {
     await expect(urlResolvesPrivate("http://nxdomain.example/")).resolves.toBe(false);
     await expect(urlResolvesPrivate("http://private.example/")).resolves.toBe(true);
+  });
+
+  it("a host with both public and private addresses is not a private target, so the default guard stays on", async () => {
+    await expect(urlResolvesPrivate("http://mixed.example/")).resolves.toBe(false);
   });
 });

@@ -146,15 +146,17 @@ function isPrivateHostname(hostname: string): boolean {
   return false;
 }
 
-/** ADVISORY-path resolver: swallows lookup failures ("couldn't tell" reads as
- *  "not private"). Fine for hints; never use it to enforce the policy. */
-async function resolvesPrivate(hostname: string): Promise<boolean> {
+/** Classifier for the run's default posture: true only when EVERY address of
+ *  the host is private. A private answer here turns the guard OFF, so a host
+ *  that also resolves public (an attacker can add a private record to a public
+ *  name) and a lookup that fails or returns nothing both read as "not
+ *  private". Enforcement asks the opposite question, see below. */
+async function resolvesOnlyPrivate(hostname: string): Promise<boolean> {
   if (isPrivateHostname(hostname)) return true;
-  try {
-    return await resolvesPrivateStrict(hostname);
-  } catch {
-    return false;
-  }
+  const bare = hostname.replace(/^\[(.*)\]$/, "$1");
+  if (isIP(bare) !== 0) return false;
+  const addrs = await lookup(bare, { all: true, verbatim: true });
+  return addrs.length > 0 && addrs.every((a) => isPrivateHostname(a.address));
 }
 
 /** ENFORCEMENT-path resolver: a failed or empty lookup PROPAGATES so the
@@ -229,11 +231,11 @@ export async function navigationRequestAllowed(
   }
 }
 
-/** Does this URL's host name/resolve to a private address? Never throws,
- *  used for advisory hints, not enforcement. */
+/** Is this URL's host private, with no public address? Never throws. It picks
+ *  the default network posture; it never vets a request. */
 export async function urlResolvesPrivate(raw: string): Promise<boolean> {
   try {
-    return await resolvesPrivate(new URL(raw).hostname);
+    return await resolvesOnlyPrivate(new URL(raw).hostname);
   } catch {
     return false;
   }

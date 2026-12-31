@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
  * with --block-private-network engaged, a lookup that fails or NXDOMAINs must
  * DENY, not read as "not private". The old advisory resolver swallowed the
  * error into an allow, and the request gate then cached that allow for the
- * whole run — a rebinding window, because Chromium re-resolves on its own
+ * whole run, a rebinding window, because Chromium re-resolves on its own
  * once the hostname starts pointing somewhere private. Lives in its own file
  * because vi.mock of node:dns/promises is module-wide; the main url-policy
  * suite does real lookups.
@@ -17,6 +17,7 @@ vi.mock("node:dns/promises", () => ({
       throw Object.assign(new Error("getaddrinfo ENOTFOUND nxdomain.example"), { code: "ENOTFOUND" });
     }
     if (hostname === "public.example") return [{ address: "93.184.216.34", family: 4 }];
+    if (hostname === "mixed.example") return [{ address: "93.184.216.34", family: 4 }, { address: "192.168.1.1", family: 4 }];
     if (hostname === "private.example") return [{ address: "127.0.0.1", family: 4 }];
     throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), { code: "ENOTFOUND" });
   }),
@@ -49,7 +50,7 @@ describe("default resolvers under DNS failure (guard engaged = fail closed)", ()
     expect(await navigationRequestAllowed("http://nxdomain.example/")).toBe(false);
   });
 
-  it("with the guard OFF no lookup happens at all — an unresolvable host is not an error", async () => {
+  it("with the guard OFF no lookup happens at all, an unresolvable host is not an error", async () => {
     await expect(
       assertSafeNavigationUrl("http://nxdomain.example/", { allowPrivateNetwork: true }),
     ).resolves.toBeUndefined();
@@ -58,5 +59,9 @@ describe("default resolvers under DNS failure (guard engaged = fail closed)", ()
   it("the advisory urlResolvesPrivate stays lenient (hints must never throw or deny)", async () => {
     await expect(urlResolvesPrivate("http://nxdomain.example/")).resolves.toBe(false);
     await expect(urlResolvesPrivate("http://private.example/")).resolves.toBe(true);
+  });
+
+  it("a host with both public and private addresses is not a private target, so the default guard stays on", async () => {
+    await expect(urlResolvesPrivate("http://mixed.example/")).resolves.toBe(false);
   });
 });

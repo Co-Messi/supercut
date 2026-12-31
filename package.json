@@ -66,8 +66,8 @@
     "check:pack": "node tools/check-pack.mjs"
   },
   "dependencies": {
-    "playwright": "^1.53.0",
-    "zod": "^3.24.0"
+    "playwright": "1.62.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.17.0",

@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. The format follows Keep a Changelog.
 
-## Unreleased
+## 0.2.0 (2026-12-31)
 
 A new look for the videos, and fixes for the 2026-10-09 adversarial review.
 

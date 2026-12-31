@@ -1,6 +1,6 @@
 {
   "name": "@co-messi/supercut",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An AI director that films your real web app by itself: it decides the money moments, drives a browser to perform them, and renders a cinematic 60s launch video — camera, motion blur, music, done",
   "keywords": [
     "launch-video",
